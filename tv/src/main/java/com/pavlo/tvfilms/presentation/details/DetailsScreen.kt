@@ -1,0 +1,870 @@
+package com.pavlo.tvfilms.presentation.details
+
+import android.view.KeyEvent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.foundation.lazy.list.TvLazyColumn
+import androidx.tv.foundation.lazy.list.TvLazyRow
+import androidx.tv.foundation.lazy.list.items
+import androidx.tv.foundation.lazy.list.itemsIndexed
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.pavlo.tvfilms.domain.model.Comment
+import com.pavlo.tvfilms.domain.model.Episode
+import com.pavlo.tvfilms.presentation.navigation.Screen
+import com.pavlo.tvfilms.presentation.player.ProviderOption
+import java.util.Locale
+import kotlinx.coroutines.yield
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun DetailsScreen(
+    viewModel: DetailsViewModel,
+    onPlayClick: (Screen.Player) -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val playButtonFocusRequester = remember { FocusRequester() }
+    val retryButtonFocusRequester = remember { FocusRequester() }
+    val firstCommentFocusRequester = remember { FocusRequester() }
+    var areCommentsExpanded by remember(uiState.details?.id) { mutableStateOf(false) }
+
+    val handleBack: () -> Unit = remember(viewModel, onBackClick) {
+        {
+            viewModel.cancelStreams()
+            onBackClick()
+        }
+    }
+
+    DisposableEffect(viewModel) {
+        onDispose {
+            viewModel.cancelStreams()
+        }
+    }
+
+    LaunchedEffect(uiState.isLoading, uiState.details != null, uiState.errorMessage != null) {
+        if (!uiState.isLoading) {
+            yield()
+            runCatching {
+                if (uiState.details != null) {
+                    playButtonFocusRequester.requestFocus()
+                } else if (uiState.errorMessage != null) {
+                    retryButtonFocusRequester.requestFocus()
+                }
+            }
+        }
+    }
+    LaunchedEffect(areCommentsExpanded) {
+        if (areCommentsExpanded && uiState.comments.isNotEmpty()) {
+            yield()
+            runCatching { firstCommentFocusRequester.requestFocus() }
+        }
+    }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF0E0E10))
+            .onPreviewKeyEvent { keyEvent ->
+                val isDown = keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN
+                val isBack = keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BACK
+                if (isDown && isBack) {
+                    handleBack()
+                    true
+                } else {
+                    false
+                }
+            }
+    ) {
+        if (uiState.isLoading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "Завантаження...",
+                    style = MaterialTheme.typography.titleMedium.copy(color = Color.White)
+                )
+            }
+        } else if (uiState.errorMessage != null && uiState.details == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 40.dp, vertical = 24.dp)
+            ) {
+                FastCircleBackButton(
+                    onClick = handleBack,
+                    modifier = Modifier.align(Alignment.TopStart)
+                )
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    Text(
+                        text = uiState.errorMessage ?: "Помилка завантаження",
+                        color = Color(0xFFFF5252),
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    FastRectButton(
+                        text = "Повторити",
+                        containerColor = Color(0xFF222226),
+                        isBold = true,
+                        modifier = Modifier.focusRequester(retryButtonFocusRequester),
+                        onClick = { viewModel.loadDetails() }
+                    )
+                }
+            }
+        } else if (uiState.details != null) {
+            val details = uiState.details!!
+
+            TvLazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 40.dp, vertical = 24.dp)
+            ) {
+                item(key = "header") {
+                    FastCircleBackButton(
+                        onClick = handleBack,
+                        modifier = Modifier.padding(bottom = 16.dp)
+                    )
+
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current)
+                                .data(details.posterUrl)
+                                .size(240, 360)
+                                .crossfade(enable = false)
+                                .build(),
+                            contentDescription = details.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(170.dp)
+                                .aspectRatio(2f / 3f)
+                                .background(Color(0xFF1E1E1E))
+                        )
+
+                        Spacer(modifier = Modifier.width(28.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = details.title,
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontSize = 26.sp
+                                )
+                            )
+
+                            if (!details.originalTitle.isNullOrBlank()) {
+                                Text(
+                                    text = details.originalTitle,
+                                    color = Color.Gray,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 10.dp)
+                            ) {
+                                if (details.year != null) {
+                                    Text(
+                                        text = details.year.toString(),
+                                        color = Color.LightGray,
+                                        fontSize = 13.sp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                }
+
+                                if (details.rating != null && details.rating > 0.0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(Color(0xFFE50914))
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "★ ${String.format(Locale.US, "%.1f", details.rating)}",
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                }
+
+                                val effectiveRuntime = details.runtimeMinutes ?: uiState.streamRuntimeMinutes
+                                if (effectiveRuntime != null && effectiveRuntime > 0) {
+                                    Text(
+                                        text = formatRuntime(effectiveRuntime),
+                                        color = Color.LightGray,
+                                        fontSize = 13.sp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                }
+
+                                if (details.genres.isNotEmpty()) {
+                                    Text(
+                                        text = details.genres.asSequence().take(3).joinToString(" • "),
+                                        color = Color.Gray,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+
+                            if (!details.description.isNullOrBlank()) {
+                                Text(
+                                    text = details.description,
+                                    color = Color(0xFFCCCCCC),
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 12.dp)
+                                )
+                            }
+
+                            if (!details.isSeries) {
+                                VoiceoverSection(
+                                    isStreamsLoading = uiState.isStreamsLoading,
+                                    availableVoices = uiState.availableVoices,
+                                    selectedVoice = uiState.selectedVoice,
+                                    onSelectVoice = { viewModel.selectVoice(it) },
+                                    streamsError = uiState.streamsError
+                                )
+
+                                val isMovieReady = uiState.selectedVoice != null
+                                val playLabel = when {
+                                    uiState.selectedVoice != null -> {
+                                        if (uiState.savedPositionMs > 0L) {
+                                            "▶ Продовжити (${formatResumeTime(uiState.savedPositionMs)})"
+                                        } else {
+                                            "▶ Дивитись"
+                                        }
+                                    }
+                                    uiState.isStreamsLoading -> "Пошук озвучок..."
+                                    else -> "Немає джерел"
+                                }
+
+                                FastRectButton(
+                                    text = playLabel,
+                                    containerColor = if (isMovieReady) Color(0xFFE50914) else Color(0xFF333338),
+                                    isBold = true,
+                                    modifier = Modifier
+                                        .padding(top = 16.dp)
+                                        .focusRequester(playButtonFocusRequester),
+                                    onClick = {
+                                        if (!isMovieReady) return@FastRectButton
+                                        viewModel.cancelStreams()
+                                        onPlayClick(
+                                            Screen.Player(
+                                                movieId = details.id,
+                                                title = details.title,
+                                                posterUrl = details.posterUrl,
+                                                isSeries = false,
+                                                initialSource = uiState.selectedVoice?.source,
+                                                initialAudioTrackName = uiState.selectedVoice?.selectedAudioTrackName,
+                                                initialPositionMs = uiState.savedPositionMs
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+
+                if (details.isSeries && details.seasons.isNotEmpty()) {
+                    item(key = "series_controls") {
+                        Text(
+                            text = "Сезони",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+
+                        TvLazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(bottom = 16.dp)
+                        ) {
+                            itemsIndexed(details.seasons) { index, season ->
+                                val isSelected = index == uiState.selectedSeasonIndex
+                                FastRectButton(
+                                    text = season.title,
+                                    containerColor = if (isSelected) Color(0xFFE50914) else Color(0xFF222222),
+                                    isBold = isSelected,
+                                    fontSize = 12,
+                                    onClick = { viewModel.selectSeason(index) }
+                                )
+                            }
+                        }
+
+                        val currentSeason = details.seasons.getOrNull(uiState.selectedSeasonIndex)
+                        if (currentSeason != null) {
+                            Text(
+                                text = "Серії",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+
+                            TvLazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(bottom = 16.dp)
+                            ) {
+                                items(currentSeason.episodes, key = { it.episodeNumber }) { episode ->
+                                    val isSelected = episode.episodeNumber == uiState.selectedEpisodeNumber
+                                    FastEpisodeCard(
+                                        episode = episode,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            if (!isSelected) {
+                                                viewModel.selectEpisode(episode.episodeNumber)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            VoiceoverSection(
+                                isStreamsLoading = uiState.isStreamsLoading,
+                                availableVoices = uiState.availableVoices,
+                                selectedVoice = uiState.selectedVoice,
+                                onSelectVoice = { viewModel.selectVoice(it) },
+                                streamsError = uiState.streamsError,
+                                modifier = Modifier.padding(bottom = 16.dp)
+                            )
+
+                            val activeEp = uiState.selectedEpisodeNumber ?: 1
+                            val seasonLabel = if (currentSeason.title.startsWith("Сезон", ignoreCase = true)) {
+                                "S${currentSeason.seasonNumber}"
+                            } else {
+                                currentSeason.title
+                            }
+                            val isReadyToPlay = uiState.selectedVoice != null
+                            val seriesButtonText = when {
+                                uiState.selectedVoice != null -> {
+                                    if (uiState.savedPositionMs > 0L) {
+                                        "▶ Продовжити $seasonLabel • E$activeEp (${formatResumeTime(uiState.savedPositionMs)})"
+                                    } else {
+                                        "▶ Дивитись $seasonLabel • E$activeEp"
+                                    }
+                                }
+                                uiState.isStreamsLoading -> "Пошук озвучок..."
+                                else -> "Немає джерел для цієї серії"
+                            }
+                            val lastSeasonNum = details.seasons.maxOfOrNull { it.seasonNumber }
+                            val lastEpisodeNum = currentSeason.episodes.maxOfOrNull { it.episodeNumber }
+                                ?: currentSeason.episodes.size
+                            FastRectButton(
+                                text = seriesButtonText,
+                                containerColor = if (isReadyToPlay) Color(0xFFE50914) else Color(0xFF333338),
+                                isBold = true,
+                                modifier = Modifier
+                                    .padding(top = 4.dp, bottom = 16.dp)
+                                    .focusRequester(playButtonFocusRequester),
+                                onClick = {
+                                    if (!isReadyToPlay) return@FastRectButton
+                                    viewModel.cancelStreams()
+                                    val (apiSeason, apiEpisode) = viewModel.getPlayCoordinates(
+                                        currentSeason.seasonNumber,
+                                        activeEp
+                                    )
+                                    onPlayClick(
+                                        Screen.Player(
+                                            movieId = details.id,
+                                            title = details.title,
+                                            posterUrl = details.posterUrl,
+                                            isSeries = true,
+                                            originalSeason = currentSeason.seasonNumber,
+                                            originalEpisode = activeEp,
+                                            season = apiSeason,
+                                            episode = apiEpisode,
+                                            lastSeason = lastSeasonNum,
+                                            lastEpisode = lastEpisodeNum,
+                                            initialSource = uiState.selectedVoice?.source,
+                                            initialAudioTrackName = uiState.selectedVoice?.selectedAudioTrackName,
+                                            initialPositionMs = uiState.savedPositionMs
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (!details.imdbId.isNullOrBlank()) {
+                    item(key = "comments_toggle") {
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        val countSuffix = when {
+                            uiState.isCommentsLoading && uiState.comments.isEmpty() -> "..."
+                            uiState.comments.isNotEmpty() -> " (${uiState.comments.size}${if (uiState.hasMoreComments) "+" else ""})"
+                            else -> ""
+                        }
+                        val arrow = if (areCommentsExpanded) "▾" else "▸"
+
+                        FastRectButton(
+                            text = "Коментарі глядачів$countSuffix  $arrow",
+                            containerColor = Color(0xFF1C1C21),
+                            isBold = true,
+                            fontSize = 14,
+                            modifier = Modifier.padding(bottom = 12.dp),
+                            onClick = { areCommentsExpanded = !areCommentsExpanded }
+                        )
+                    }
+
+                    if (areCommentsExpanded) {
+                        if (uiState.isCommentsLoading && uiState.comments.isEmpty()) {
+                            item(key = "comments_loading") {
+                                Text(
+                                    text = "Завантаження коментарів...",
+                                    color = Color.Gray,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            }
+                        } else if (uiState.commentsError != null && uiState.comments.isEmpty()) {
+                            item(key = "comments_error") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = uiState.commentsError!!,
+                                        color = Color(0xFFFF6B6B),
+                                        fontSize = 13.sp
+                                    )
+                                    FastRectButton(
+                                        text = "Повторити",
+                                        containerColor = Color(0xFF222226),
+                                        fontSize = 12,
+                                        onClick = { viewModel.retryComments() }
+                                    )
+                                }
+                            }
+                        } else if (uiState.comments.isEmpty()) {
+                            item(key = "comments_empty") {
+                                Text(
+                                    text = "Коментарів поки немає",
+                                    color = Color.Gray,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = uiState.comments,
+                                key = { index, comment -> "${index}_${comment.author}_${comment.date}" }
+                            ) { index, comment ->
+                                CommentCard(
+                                    comment = comment,
+                                    modifier = Modifier
+                                        .padding(bottom = 10.dp)
+                                        .then(
+                                            if (index == 0) {
+                                                Modifier.focusRequester(firstCommentFocusRequester)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                )
+                            }
+
+                            if (uiState.hasMoreComments || uiState.isCommentsLoading) {
+                                item(key = "comments_load_more") {
+                                    Box(modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)) {
+                                        if (uiState.isCommentsLoading) {
+                                            Text(
+                                                text = "Завантаження...",
+                                                color = Color.Gray,
+                                                fontSize = 13.sp
+                                            )
+                                        } else {
+                                            FastRectButton(
+                                                text = "Показати ще 10 коментарів",
+                                                containerColor = Color(0xFF222226),
+                                                isBold = true,
+                                                fontSize = 12,
+                                                onClick = { viewModel.loadMoreComments() }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }            }
+        }
+    }
+}
+
+private fun formatRuntime(minutes: Int): String {
+    val hours = minutes / 60
+    val mins = minutes % 60
+    return when {
+        hours > 0 && mins > 0 -> "$hours год $mins хв"
+        hours > 0 -> "$hours год"
+        else -> "$mins хв"
+    }
+}
+
+private fun formatResumeTime(ms: Long): String {
+    val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun VoiceoverSection(
+    isStreamsLoading: Boolean,
+    availableVoices: List<ProviderOption>,
+    selectedVoice: ProviderOption?,
+    onSelectVoice: (ProviderOption) -> Unit,
+    modifier: Modifier = Modifier,
+    streamsError: String? = null
+) {
+    Column(modifier = modifier.padding(top = 4.dp)) {
+        val statusText = when {
+            isStreamsLoading -> if (availableVoices.isEmpty()) "Студія озвучки: пошук озвучок..." else "Студія озвучки (пошук озвучок...):"
+            availableVoices.isNotEmpty() -> "Студія озвучки (Провайдер):"
+            !streamsError.isNullOrBlank() -> streamsError
+            else -> "Студія озвучки: джерел не знайдено"
+        }
+        val statusColor = if (!isStreamsLoading && availableVoices.isEmpty() && !streamsError.isNullOrBlank()) {
+            Color(0xFFFF6B6B)
+        } else {
+            Color.LightGray
+        }
+
+        Text(
+            text = statusText,
+            color = statusColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+
+        if (availableVoices.isNotEmpty()) {
+            TvLazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(availableVoices) { option ->
+                    val isSelected = option.source.url == selectedVoice?.source?.url &&
+                            option.selectedAudioTrackName == selectedVoice.selectedAudioTrackName
+                    FastRectButton(
+                        text = option.getDisplayName(),
+                        containerColor = if (isSelected) Color(0xFFE50914) else Color(0xFF222226),
+                        isBold = isSelected,
+                        fontSize = 11,
+                        onClick = { onSelectVoice(option) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun ProviderOption.getDisplayName(): String {
+    val studioName = selectedAudioTrackName?.trim()?.takeIf { it.isNotEmpty() }
+        ?: source.studio?.name?.trim()?.takeIf { it.isNotEmpty() }
+        ?: source.audioTracks.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        ?: "Озвучка"
+
+    val provName = source.provider?.name?.trim()?.takeIf { it.isNotEmpty() }
+        ?: providerName.trim().takeIf { it.isNotEmpty() }
+        ?: "Джерело"
+
+    return "$studioName ($provName)"
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun FastCircleBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(if (isFocused) Color.White else Color(0xFF222226))
+            .border(
+                width = if (isFocused) 2.5.dp else 1.5.dp,
+                color = if (isFocused) Color.White else Color(0x66FFFFFF),
+                shape = CircleShape
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                    (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)
+                ) {
+                    onClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .clickable(indication = null, interactionSource = null, onClick = onClick)
+            .focusable()
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "Назад",
+            tint = if (isFocused) Color.Black else Color.White,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun FastRectButton(
+    text: String,
+    containerColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isBold: Boolean = false,
+    fontSize: Int = 13
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .background(if (isFocused) Color.White else containerColor)
+            .border(
+                width = 2.dp,
+                color = if (isFocused) Color.White else Color.Transparent
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                    (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)
+                ) {
+                    onClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .clickable(indication = null, interactionSource = null, onClick = onClick)
+            .focusable()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = text,
+            color = if (isFocused) Color.Black else Color.White,
+            fontWeight = if (isBold || isFocused) FontWeight.Bold else FontWeight.Normal,
+            fontSize = fontSize.sp,
+            maxLines = 1
+        )
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun FastEpisodeCard(
+    episode: Episode,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val bgColor = when {
+        isFocused -> Color.White
+        isSelected -> Color(0xFFE50914)
+        else -> Color(0xFF1E1E1E)
+    }
+    val textColor = if (isFocused) Color.Black else Color.White
+    val defaultHeader = "Серія ${episode.episodeNumber}"
+    val subtitleText = episode.title
+        .takeIf { it.isNotBlank() && !it.equals(defaultHeader, ignoreCase = true) }
+        ?: episode.duration
+
+    Column(
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .width(160.dp)
+            .height(68.dp)
+            .background(bgColor)
+            .border(
+                width = 2.dp,
+                color = if (isFocused) Color.White else Color.Transparent
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                    (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)
+                ) {
+                    onClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .clickable(indication = null, interactionSource = null, onClick = onClick)
+            .focusable()
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = defaultHeader,
+            color = textColor,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            maxLines = 1
+        )
+        if (!subtitleText.isNullOrBlank()) {
+            Text(
+                text = subtitleText,
+                color = if (isFocused) Color.DarkGray else Color.LightGray,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun CommentCard(
+    comment: Comment,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    var isExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(if (isFocused) Color(0xFF242429) else Color(0xFF18181C))
+            .border(
+                width = if (isFocused) 2.dp else 1.dp,
+                color = if (isFocused) Color.White else Color(0xFF2A2A30)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                    (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                            event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)
+                ) {
+                    isExpanded = !isExpanded
+                    true
+                } else {
+                    false
+                }
+            }
+            .clickable(indication = null, interactionSource = null) {
+                isExpanded = !isExpanded
+            }
+            .focusable()
+            .padding(12.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF2C2C32))
+        ) {
+            Text(
+                text = comment.author.firstOrNull()?.uppercase() ?: "?",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = comment.author,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (comment.date.isNotBlank()) {
+                    Text(
+                        text = comment.date,
+                        color = Color.Gray,
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Text(
+                text = comment.text,
+                color = Color(0xFFDDDDDD),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                maxLines = if (isExpanded) Int.MAX_VALUE else 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+    }
+}

@@ -1,0 +1,61 @@
+# Built application files
+*.apk
+*.ap_
+*.aab
+
+# Files for the Dalvik VM
+*.dex
+
+# Java class files
+*.class
+
+# Generated files
+bin/
+gen/
+out/
+.gradle/
+/build/
+**/build/
+
+# Local configuration file (sdk path, etc.)
+local.properties
+
+# IDE specific files
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/usage.statistics.xml
+.idea/dictionaries/
+.idea/shelf/
+.idea/caches/
+.idea/libraries/
+.idea/deploymentTargetSelector.xml
+.idea/deviceManager.xml
+.idea/notification.xml
+.idea/fileColors.xml
+.idea/codeStyles/
+.idea/watcherXml
+
+# Log files
+*.log
+
+# Android Studio Navigation editor temp files
+.nav
+
+# JetBrains Profiler
+*.hprof
+
+# OS specific files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# C++ native builds
+.externalNativeBuild/
+.cxx/
+
+# Kotlin local cache
+.kotlin/
