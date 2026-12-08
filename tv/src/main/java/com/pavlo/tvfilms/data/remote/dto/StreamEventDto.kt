@@ -35,6 +35,9 @@ data class StreamSourceDto(
     @SerialName("sharedVideo") val sharedVideo: Boolean = false,
     @SerialName("studio") val studio: StreamSourceStudioDto? = null,
     @SerialName("provider") val provider: StreamSourceProviderDto? = null,
+    @SerialName("balancer") val balancer: String? = null,
+    @SerialName("season") val season: Int? = null,
+    @SerialName("episode") val episode: Int? = null,
     @SerialName("type") val type: String? = null
 )
 

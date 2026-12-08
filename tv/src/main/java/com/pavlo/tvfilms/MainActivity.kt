@@ -2,19 +2,16 @@ package com.pavlo.tvfilms
 
 import android.os.Bundle
 import android.os.SystemClock
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
@@ -30,6 +27,7 @@ import com.pavlo.tvfilms.presentation.player.PlayerScreen
 import com.pavlo.tvfilms.presentation.player.PlayerViewModel
 import com.pavlo.tvfilms.presentation.search.SearchScreen
 import com.pavlo.tvfilms.presentation.search.SearchViewModel
+import com.pavlo.tvfilms.presentation.settings.SettingsScreen
 import com.pavlo.tvfilms.ui.theme.TVFILMSTheme
 import kotlinx.coroutines.launch
 
@@ -54,12 +52,8 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     shape = RectangleShape,
                 ) {
-                    val scope = rememberCoroutineScope()
-                    val apiKey by app.container.appPreferences.apiKeyFlow.collectAsState(initial = null)
-
                     // Стек екранів каталогу: Home -> Search -> Details
                     val backStack = remember { mutableStateListOf<Screen>(Screen.Home) }
-                    var lastSelectedMediaType by remember { mutableStateOf<String?>(null) }
 
                     // Окремий стан для плеєра поверх усього інтерфейсу
                     var activePlayer by remember { mutableStateOf<Screen.Player?>(null) }
@@ -89,7 +83,11 @@ class MainActivity : ComponentActivity() {
                                     activePlayer = null
                                 }
                             } else if (backStack.size > 1) {
+                                val returningFrom = backStack.lastOrNull()
                                 backStack.removeAt(backStack.lastIndex)
+                                if (returningFrom is Screen.Details) {
+                                    homeViewModel.loadHomeData()
+                                }
                             }
                         }
                     }
@@ -133,36 +131,54 @@ class MainActivity : ComponentActivity() {
                                 HomeScreen(
                                     viewModel = homeViewModel,
                                     onMediaClick = { item ->
-                                        lastSelectedMediaType = if (item.isSeries) "tv" else "movie"
-                                        navigateTo(Screen.Details(item.id))
+                                        navigateTo(
+                                            Screen.Details(
+                                                movieId = item.id,
+                                                mediaType = item.mediaType ?: if (item.isSeries) "tv" else "movie"
+                                            )
+                                        )
                                     },
                                     onContinueWatchingClick = { savedItem ->
-                                        lastSelectedMediaType = if (savedItem.isSeries) "tv" else "movie"
-                                        navigateTo(Screen.Details(savedItem.movieId))
+                                        navigateTo(
+                                            Screen.Details(
+                                                movieId = savedItem.movieId,
+                                                mediaType = if (savedItem.isSeries) "tv" else "movie"
+                                            )
+                                        )
                                     },
                                     onSearchClick = {
                                         navigateTo(Screen.Search)
                                     },
-                                    currentApiKey = apiKey,
-                                    onSaveApiKey = { newKey ->
-                                        scope.launch {
-                                            app.container.appPreferences.saveApiKey(newKey)
-                                            Toast.makeText(this@MainActivity, "Ключ збережено", Toast.LENGTH_SHORT).show()
-                                        }
+                                    onSettingsClick = {
+                                        navigateTo(Screen.Settings)
                                     },
+                                )
+                            }
+
+                            is Screen.Settings -> {
+                                SettingsScreen(
+                                    appPreferences = app.container.appPreferences,
+                                    onBack = navigateBack
                                 )
                             }
 
                             is Screen.Search -> {
                                 val searchViewModel: SearchViewModel = viewModel(
-                                    factory = SearchViewModel.provideFactory(app.container.catalogRepository),
+                                    factory = SearchViewModel.provideFactory(
+                                        app.container.catalogRepository,
+                                        app.container.appPreferences
+                                    ),
                                 )
 
                                 SearchScreen(
                                     viewModel = searchViewModel,
                                     onMediaClick = { item ->
-                                        lastSelectedMediaType = if (item.isSeries) "tv" else "movie"
-                                        navigateTo(Screen.Details(item.id))
+                                        navigateTo(
+                                            Screen.Details(
+                                                movieId = item.id,
+                                                mediaType = item.mediaType ?: if (item.isSeries) "tv" else "movie"
+                                            )
+                                        )
                                     },
                                     onBack = navigateBack,
                                 )
@@ -170,13 +186,13 @@ class MainActivity : ComponentActivity() {
 
                             is Screen.Details -> {
                                 val detailsViewModel: DetailsViewModel = viewModel(
-                                    key = currentScreen.movieId,
+                                    key = "${currentScreen.mediaType}:${currentScreen.movieId}",
                                     factory = DetailsViewModel.provideFactory(
                                         catalogRepository = app.container.catalogRepository,
                                         sseClient = app.container.sseClient,
                                         appPreferences = app.container.appPreferences,
                                         mediaId = currentScreen.movieId,
-                                        mediaType = lastSelectedMediaType,
+                                        mediaType = currentScreen.mediaType,
                                     ),
                                 )
 
@@ -186,6 +202,14 @@ class MainActivity : ComponentActivity() {
                                         activePlayer = playerScreen
                                     },
                                     onBackClick = navigateBack,
+                                    onRecommendationClick = { item ->
+                                        navigateTo(
+                                            Screen.Details(
+                                                movieId = item.id,
+                                                mediaType = item.mediaType ?: if (item.isSeries) "tv" else "movie"
+                                            )
+                                        )
+                                    }
                                 )
                             }
 

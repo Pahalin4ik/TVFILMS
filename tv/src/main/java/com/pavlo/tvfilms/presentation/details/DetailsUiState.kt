@@ -3,6 +3,7 @@ package com.pavlo.tvfilms.presentation.details
 import androidx.compose.runtime.Immutable
 import com.pavlo.tvfilms.domain.model.Comment
 import com.pavlo.tvfilms.domain.model.MediaDetails
+import com.pavlo.tvfilms.domain.model.MediaItem
 import com.pavlo.tvfilms.presentation.player.ProviderOption
 
 @Immutable
@@ -18,6 +19,8 @@ data class DetailsUiState(
     val isStreamsLoading: Boolean = false,
     val streamsError: String? = null,
     val comments: List<Comment> = emptyList(),
+    val recommendations: List<MediaItem> = emptyList(),
+    val recommendationsError: String? = null,
     val isCommentsLoading: Boolean = false,
     val commentsError: String? = null,
     val hasMoreComments: Boolean = false,

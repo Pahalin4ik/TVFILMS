@@ -148,7 +148,7 @@ class TvPlayerManager(
         }
     }
 
-    // Вибір аудіодоріжки за назвою озвучки (для sharedVideo = true, наприклад Fenix)
+    // Вибір аудіодоріжки за назвою озвучки для джерел із спільним відеопотоком
     fun selectAudioTrackByName(voiceName: String): Boolean {
         val match = getAudioTracks().firstOrNull {
             it.name.equals(voiceName, ignoreCase = true)

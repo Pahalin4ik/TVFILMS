@@ -20,8 +20,14 @@ android {
         versionName = "1.0"
     }
 
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
     buildTypes {
         release {
+            buildConfigField("String", "TMDB_API_BASE_URL", "\"https://tmdbapi-tawny.vercel.app/api/\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -30,15 +36,13 @@ android {
             )
         }
         debug {
+            buildConfigField("String", "TMDB_API_BASE_URL", "\"https://tmdbapi-tawny.vercel.app/api/\"")
             isMinifyEnabled = false
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
-    }
-    buildFeatures {
-        compose = true
     }
 }
 
@@ -66,7 +70,6 @@ dependencies {
     // Network & SSE
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
-    implementation(libs.okhttp.sse)
     implementation(libs.retrofit)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.retrofit.kotlinx.serialization)

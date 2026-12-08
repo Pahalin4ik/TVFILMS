@@ -11,9 +11,10 @@ import com.pavlo.tvfilms.domain.repository.CatalogRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import retrofit2.HttpException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import java.util.LinkedHashMap
 
 data class HomeFocusTarget(
     val sectionKey: String,
@@ -30,7 +31,29 @@ class HomeViewModel(
 
     private var cachedSections: List<HomeSection> = emptyList()
     private var cachedContinueWatching: List<ContinueWatchingItem> = emptyList()
-    private var invalidKeyDetected = false
+    private var selectedTab: String = "home"
+    private val _selectedTab = MutableStateFlow("home")
+    val selectedTabFlow: StateFlow<String> = _selectedTab.asStateFlow()
+    private var adultEnabled: Boolean = false
+    private var loadJob: Job? = null
+    private var cachedLastWatched: com.pavlo.tvfilms.core.storage.LastWatchedItem? = null
+    private var settingsLoaded = false
+    private val sectionCache = object : LinkedHashMap<String, SectionCacheEntry>(
+        CACHE_INITIAL_CAPACITY,
+        0.75f,
+        true
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SectionCacheEntry>?): Boolean =
+            size > CACHE_MAX_ENTRIES
+    }
+
+    private data class SectionCacheEntry(
+        val sections: List<HomeSection>,
+        val continueWatching: List<ContinueWatchingItem>,
+        val recommendationTitle: String?,
+        val recommendations: List<com.pavlo.tvfilms.domain.model.MediaItem>,
+        val timestampMs: Long
+    )
 
     var lastFocusTarget: HomeFocusTarget? = null
         private set
@@ -41,18 +64,47 @@ class HomeViewModel(
 
     init {
         observeContinueWatching()
+        observeSettings()
+    }
+
+    fun selectTab(tab: String) {
+        if (selectedTab == tab) return
+        selectedTab = tab
+        _selectedTab.value = tab
+        lastFocusTarget = null
         loadHomeData()
+    }
+
+    private fun observeSettings() {
+        viewModelScope.launch {
+            combine(
+                appPreferences.adultContentEnabledFlow,
+                appPreferences.lastWatchedFlow
+            ) { adult, last ->
+                adult to last
+            }.collect { (adult, last) ->
+                val changed = adultEnabled != adult || cachedLastWatched?.id != last?.id
+                adultEnabled = adult
+                cachedLastWatched = last
+                if (changed || !settingsLoaded) {
+                    settingsLoaded = true
+                    loadHomeData()
+                }
+            }
+        }
     }
 
     private fun observeContinueWatching() {
         viewModelScope.launch {
             appPreferences.continueWatchingFlow.collect { items ->
                 cachedContinueWatching = items.filterNot { it.isFinished }
-                if (cachedSections.isNotEmpty()) {
+                val currentState = _uiState.value
+                if (currentState is HomeUiState.Success) {
                     _uiState.value = HomeUiState.Success(
-                        sections = cachedSections,
-                        continueWatching = cachedContinueWatching,
-                        isInvalidApiKey = invalidKeyDetected
+                        sections = currentState.sections,
+                        continueWatching = if (selectedTab == "home") cachedContinueWatching else emptyList(),
+                        recommendationTitle = currentState.recommendationTitle,
+                        recommendations = currentState.recommendations
                     )
                 }
             }
@@ -60,44 +112,69 @@ class HomeViewModel(
     }
 
     fun loadHomeData() {
-        viewModelScope.launch {
-            if (cachedSections.isEmpty()) {
-                _uiState.value = HomeUiState.Loading
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val interests = appPreferences.topInterests()
+            val lastWatched = cachedLastWatched
+            val cacheKey = buildCacheKey(
+                section = selectedTab,
+                adult = adultEnabled,
+                favGenres = interests.first,
+                favTags = interests.second,
+                lastWatched = lastWatched
+            )
+            val cached = sectionCache[cacheKey]
+            if (cached != null &&
+                System.currentTimeMillis() - cached.timestampMs < CACHE_TTL_MS
+            ) {
+                cachedSections = cached.sections
+                _uiState.value = HomeUiState.Success(
+                    sections = cached.sections,
+                    continueWatching = if (selectedTab == "home") cachedContinueWatching else emptyList(),
+                    recommendationTitle = cached.recommendationTitle,
+                    recommendations = cached.recommendations
+                )
+                return@launch
             }
-            catalogRepository.getHomeSections()
+
+            sectionCache.remove(cacheKey)
+            _uiState.value = HomeUiState.Loading
+            catalogRepository.getFeed(
+                section = selectedTab,
+                favGenres = interests.first,
+                favTags = interests.second,
+                includeAdult = adultEnabled
+            )
                 .onSuccess { sections ->
                     cachedSections = sections
+                    var recommendationTitle: String? = null
+                    var recommendations = emptyList<com.pavlo.tvfilms.domain.model.MediaItem>()
+                    if (selectedTab == "home" && lastWatched != null) {
+                        recommendationTitle = lastWatched.title
+                        catalogRepository.getRecommendations(
+                            type = lastWatched.mediaType,
+                            id = lastWatched.id,
+                            adult = adultEnabled
+                        ).onSuccess { items ->
+                            recommendations = items.filterNot { it.id == lastWatched.id }.take(12)
+                        }
+                    }
+                    sectionCache[cacheKey] = SectionCacheEntry(
+                        sections = sections,
+                        continueWatching = if (selectedTab == "home") cachedContinueWatching else emptyList(),
+                        recommendationTitle = recommendationTitle,
+                        recommendations = recommendations,
+                        timestampMs = System.currentTimeMillis()
+                    )
                     _uiState.value = HomeUiState.Success(
                         sections = sections,
-                        continueWatching = cachedContinueWatching,
-                        isInvalidApiKey = invalidKeyDetected
+                        continueWatching = if (selectedTab == "home") cachedContinueWatching else emptyList(),
+                        recommendationTitle = recommendationTitle,
+                        recommendations = recommendations
                     )
                 }
                 .onFailure { throwable ->
-                    val isUnauthorized = (throwable as? HttpException)?.code() == 401 ||
-                            throwable.message?.contains("401") == true
-                    val currentKey = appPreferences.apiKeyFlow.firstOrNull()
-
-                    if (isUnauthorized && !currentKey.isNullOrBlank()) {
-                        appPreferences.saveApiKey("")
-                        invalidKeyDetected = true
-                        catalogRepository.getHomeSections()
-                            .onSuccess { sections ->
-                                cachedSections = sections
-                                _uiState.value = HomeUiState.Success(
-                                    sections = sections,
-                                    continueWatching = cachedContinueWatching,
-                                    isInvalidApiKey = true
-                                )
-                            }
-                            .onFailure { fallbackError ->
-                                if (cachedSections.isEmpty()) {
-                                    _uiState.value = HomeUiState.Error(
-                                        fallbackError.toUserFriendlyMessage("Не вдалося завантажити каталог")
-                                    )
-                                }
-                            }
-                    } else if (cachedSections.isEmpty()) {
+                    if (cachedSections.isEmpty()) {
                         _uiState.value = HomeUiState.Error(
                             throwable.toUserFriendlyMessage("Не вдалося завантажити каталог")
                         )
@@ -106,15 +183,33 @@ class HomeViewModel(
         }
     }
 
-    fun consumeInvalidApiKeyFlag() {
-        invalidKeyDetected = false
-        val current = _uiState.value
-        if (current is HomeUiState.Success && current.isInvalidApiKey) {
-            _uiState.value = current.copy(isInvalidApiKey = false)
+    private fun buildCacheKey(
+        section: String,
+        adult: Boolean,
+        favGenres: List<String>,
+        favTags: List<String>,
+        lastWatched: com.pavlo.tvfilms.core.storage.LastWatchedItem?
+    ): String {
+        val lastWatchedKey = if (section == "home" && lastWatched != null) {
+            "${lastWatched.mediaType}:${lastWatched.id}"
+        } else {
+            "-"
         }
+        return listOf(
+            section,
+            adult,
+            favGenres.joinToString(","),
+            favTags.joinToString(","),
+            lastWatchedKey
+        ).joinToString("|")
     }
 
+
     companion object {
+        private const val CACHE_MAX_ENTRIES = 4
+        private const val CACHE_INITIAL_CAPACITY = 4
+        private const val CACHE_TTL_MS = 10 * 60 * 1000L
+
         fun provideFactory(
             catalogRepository: CatalogRepository,
             appPreferences: AppPreferences

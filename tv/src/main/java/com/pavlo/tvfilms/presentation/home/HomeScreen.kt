@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,13 +60,20 @@ import coil.request.ImageRequest
 import com.pavlo.tvfilms.domain.model.ContinueWatchingItem
 import com.pavlo.tvfilms.domain.model.MediaItem
 import com.pavlo.tvfilms.presentation.components.MediaRow
-import com.pavlo.tvfilms.presentation.settings.ApiKeyDialog
 import java.util.Locale
 import kotlinx.coroutines.yield
 
 private const val SECTION_HEADER = "header"
 private const val SECTION_CONTINUE = "continue_watching"
 private const val ITEM_SEARCH_BTN = "search_btn"
+private const val ITEM_SETTINGS_BTN = "settings_btn"
+private val HOME_TABS = listOf(
+    "Головна" to "home",
+    "Фільми" to "movies",
+    "Серіали" to "series",
+    "Мультфільми" to "cartoons",
+    "Аніме" to "anime"
+)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -74,23 +82,13 @@ fun HomeScreen(
     onMediaClick: (MediaItem) -> Unit,
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
     onSearchClick: () -> Unit,
-    currentApiKey: String?,
-    onSaveApiKey: (String) -> Unit,
+    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var isApiKeyDialogOpen by remember { mutableStateOf(value = false) }
     val retryFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
     val columnState = rememberTvLazyListState()
-
-    val isInvalidKey = (uiState as? HomeUiState.Success)?.isInvalidApiKey == true
-    LaunchedEffect(isInvalidKey) {
-        if (isInvalidKey) {
-            isApiKeyDialogOpen = true
-            viewModel.consumeInvalidApiKeyFlag()
-        }
-    }
 
     Box(
         modifier = modifier
@@ -167,11 +165,17 @@ fun HomeScreen(
                     contentPadding = PaddingValues(top = 20.dp, bottom = 24.dp)
                 ) {
                     item(key = SECTION_HEADER) {
+                        val selectedTab by viewModel.selectedTabFlow.collectAsState()
+                        val selectedTabFocusRequester = remember { FocusRequester() }
+                        LaunchedEffect(selectedTab, savedFocus) {
+                            if (savedFocus == null) {
+                                yield()
+                                runCatching { selectedTabFocusRequester.requestFocus() }
+                            }
+                        }
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 32.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -182,39 +186,52 @@ fun HomeScreen(
                                     fontSize = 22.sp
                                 )
                             )
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val isSearchRestored = savedFocus?.sectionKey == SECTION_HEADER &&
-                                        savedFocus.itemId == ITEM_SEARCH_BTN
-
-                                FastCircleIconButton(
-                                    icon = Icons.Rounded.Search,
-                                    contentDescription = "Пошук",
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                    modifier = if (isSearchRestored) {
-                                        Modifier.focusRequester(restoreFocusRequester)
-                                    } else {
-                                        Modifier
-                                    },
-                                    onClick = {
-                                        viewModel.saveFocusTarget(SECTION_HEADER, ITEM_SEARCH_BTN)
-                                        onSearchClick()
-                                    }
-                                )
-
-                                val hasKey = !currentApiKey.isNullOrBlank()
-                                FastPillButton(
-                                    text = if (hasKey) "✓ Ключ підключено" else "Ввести API-ключ",
-                                    containerColor = if (hasKey) Color(0xFF1E3A20) else Color(0xFF222226),
-                                    isBold = false,
-                                    fontSize = 11,
-                                    onClick = { isApiKeyDialogOpen = true }
+                            HOME_TABS.forEach { (label, key) ->
+                                val active = selectedTab == key
+                                var tabFocused by remember(key) { mutableStateOf(false) }
+                                Text(
+                                    text = label,
+                                    color = if (active) Color.White else Color(0xFFAAAAAA),
+                                    fontSize = 14.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier
+                                        .then(if (active) Modifier.focusRequester(selectedTabFocusRequester) else Modifier)
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                                        .background(if (tabFocused) Color(0xFF44444A) else if (active) Color(0xFF25252A) else Color.Transparent)
+                                        .border(if (tabFocused) 2.dp else 0.dp, if (tabFocused) Color.White else Color.Transparent)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .onFocusChanged { tabFocused = it.isFocused }
+                                        .focusable()
+                                        .clickable(indication = null, interactionSource = null) { viewModel.selectTab(key) }
                                 )
                             }
+                            Spacer(modifier = Modifier.weight(1f))
+                            val isSearchRestored = savedFocus?.sectionKey == SECTION_HEADER &&
+                                savedFocus.itemId == ITEM_SEARCH_BTN
+                            FastCircleIconButton(
+                                icon = Icons.Rounded.Search,
+                                contentDescription = "Пошук",
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                                modifier = if (isSearchRestored) Modifier.focusRequester(restoreFocusRequester) else Modifier,
+                                onClick = {
+                                    viewModel.saveFocusTarget(SECTION_HEADER, ITEM_SEARCH_BTN)
+                                    onSearchClick()
+                                }
+                            )
+                            val isSettingsRestored = savedFocus?.sectionKey == SECTION_HEADER &&
+                                savedFocus.itemId == ITEM_SETTINGS_BTN
+                            FastCircleIconButton(
+                                icon = Icons.Rounded.Settings,
+                                contentDescription = "Налаштування",
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                                modifier = if (isSettingsRestored) Modifier.focusRequester(restoreFocusRequester) else Modifier,
+                                onClick = {
+                                    viewModel.saveFocusTarget(SECTION_HEADER, ITEM_SETTINGS_BTN)
+                                    onSettingsClick()
+                                }
+                            )
                         }
                     }
 
@@ -239,6 +256,22 @@ fun HomeScreen(
                         }
                     }
 
+                    if (state.recommendationTitle != null && state.recommendations.isNotEmpty()) {
+                        item(key = "recommendations_since") {
+                            MediaRow(
+                                section = com.pavlo.tvfilms.domain.model.HomeSection(
+                                    title = "Оскільки ви подивилися ${state.recommendationTitle}",
+                                    items = state.recommendations
+                                ),
+                                onItemClick = { mediaItem ->
+                                    viewModel.saveFocusTarget("recommendations_since", mediaItem.id)
+                                    onMediaClick(mediaItem)
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                    }
+
                     items(state.sections, key = { it.title }) { section ->
                         val isTargetSection = savedFocus?.sectionKey == section.title
 
@@ -255,17 +288,6 @@ fun HomeScreen(
                     }
                 }
             }
-        }
-
-        if (isApiKeyDialogOpen) {
-            ApiKeyDialog(
-                currentKey = currentApiKey,
-                onSave = { key ->
-                    onSaveApiKey(key)
-                    viewModel.loadHomeData()
-                },
-                onDismiss = { isApiKeyDialogOpen = false },
-            )
         }
     }
 }
