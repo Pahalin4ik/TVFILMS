@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -34,14 +35,16 @@ import com.pavlo.tvfilms.domain.model.MediaItem
 fun MediaCard(
     item: MediaItem,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {}
 ) {
     // Чиста картка без тіней, без glow і без анімації scale для максимального FPS
     Card(
         onClick = onClick,
         modifier = modifier
             .width(130.dp)
-            .aspectRatio(2f / 3f),
+            .aspectRatio(2f / 3f)
+            .onFocusChanged { if (it.isFocused) onFocused() },
         shape = CardDefaults.shape(RectangleShape),
         border = CardDefaults.border(
             focusedBorder = Border(

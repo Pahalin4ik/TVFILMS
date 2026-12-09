@@ -98,6 +98,19 @@ fun SearchScreen(
         }
     }
 
+    LaunchedEffect(
+        gridState.layoutInfo.visibleItemsInfo,
+        gridState.layoutInfo.totalItemsCount,
+        uiState.isLoadingMore
+    ) {
+        val lastVisibleIndex = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            ?: return@LaunchedEffect
+        val totalItems = gridState.layoutInfo.totalItemsCount
+        if (totalItems > 0 && lastVisibleIndex >= totalItems - 4) {
+            viewModel.loadNextPage()
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()

@@ -1,0 +1,967 @@
+{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "TVFILMS TMDB Catalog API",
+        "version": "1.0.0",
+        "description": "Легкий бекенд-прошарок над TMDB API для Android TV клієнта: каталог, персоналізований головний екран, пошук, деталі з imdb_id, сезони та рекомендації."
+    },
+    "servers": [
+        {
+            "url": "https://your-tmdb-backend.vercel.app/api",
+            "description": "Production server"
+        }
+    ],
+    "paths": {
+        "/feed/{section}": {
+            "get": {
+                "operationId": "getFeed",
+                "summary": "Структурований фід для розділу TVFILMS",
+                "parameters": [
+                    {
+                        "name": "section",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "home",
+                                "movies",
+                                "series",
+                                "cartoons",
+                                "anime"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "favGenres",
+                        "in": "query",
+                        "required": false,
+                        "description": "ID жанрів TMDB через кому",
+                        "schema": {
+                            "type": "string",
+                            "example": "878,14,35"
+                        }
+                    },
+                    {
+                        "name": "favTags",
+                        "in": "query",
+                        "required": false,
+                        "description": "Теми або мітки через кому",
+                        "schema": {
+                            "type": "string",
+                            "example": "isekai,classic"
+                        }
+                    },
+                    {
+                        "name": "favTopics",
+                        "in": "query",
+                        "required": false,
+                        "description": "Альтернативний параметр тем або міток",
+                        "schema": {
+                            "type": "string",
+                            "example": "isekai,classic"
+                        }
+                    },
+                    {
+                        "name": "includeAdult",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    },
+                    {
+                        "name": "language",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "default": "uk-UA",
+                            "example": "uk-UA"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Структуровані ряди медіа",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/FeedResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Невідомий розділ або некоректні параметри",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/home": {
+            "post": {
+                "operationId": "getHomeShelves",
+                "summary": "Персоналізовані полиці для головного екрана",
+                "description": "Формує полиці на основі історії переглядів (watchedIds) та обраної вкладки.",
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/HomeRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Список полиць для HomeScreen",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HomeResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/search": {
+            "get": {
+                "operationId": "searchMedia",
+                "summary": "Пошук фільмів та серіалів через TMDB",
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": true,
+                        "description": "Пошуковий запит (мінімум 2 символи)",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 2
+                        }
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "required": false,
+                        "description": "Фільтр за типом контенту",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "all",
+                                "movie",
+                                "tv"
+                            ],
+                            "default": "all"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "default": 1
+                        }
+                    },
+                    {
+                        "name": "adult",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Результати пошуку",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SearchResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Некоректний або занадто короткий запит",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                },
+                "400": {
+                    "description": "Некоректний type, id, adult, language або page",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ErrorResponse"
+                            }
+                        }
+                    }
+                },
+                "404": {
+                    "description": "Тайтл або рекомендації не знайдено",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ErrorResponse"
+                            }
+                        }
+                    }
+                }
+            },
+            "400": {
+                "description": "Некоректний type, id, adult, language або page",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "404": {
+                "description": "Тайтл або рекомендації не знайдено",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/details/{type}/{id}": {
+            "get": {
+                "operationId": "getMediaDetails",
+                "summary": "Детальна інформація про фільм або серіал включно з imdb_id",
+                "parameters": [
+                    {
+                        "name": "type",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "movie",
+                                "tv"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "description": "TMDB ID (числовий або з префіксом movie_/tv_)",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Деталі тайтла для DetailsScreen і нативного парсера озвучок",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaDetails"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Тайтл не знайдено",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/tv/{id}/seasons/{season}": {
+            "get": {
+                "operationId": "getSeasonEpisodes",
+                "summary": "Список епізодів обраного сезону серіалу",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "description": "TMDB ID серіалу",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "season",
+                        "in": "path",
+                        "required": true,
+                        "description": "Номер сезону",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Інформація про сезон та масив серій",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SeasonDetails"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/recommendations/{type}/{id}": {
+            "get": {
+                "operationId": "getRecommendations",
+                "summary": "Схожі фільми або серіали (recommendations з фолбеком на similar)",
+                "parameters": [
+                    {
+                        "name": "type",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "movie",
+                                "tv"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "adult",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    },
+                    {
+                        "name": "language",
+                        "in": "query",
+                        "required": false,
+                        "description": "Мова відповідей TMDB",
+                        "schema": {
+                            "type": "string",
+                            "default": "uk-UA",
+                            "example": "uk-UA"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "default": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Список рекомендованих тайтлів",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/MovieShort"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Некоректний type, id, adult, language або page",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Тайтл або рекомендації не знайдено",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "FeedResponse": {
+                "type": "object",
+                "required": [
+                    "rows"
+                ],
+                "properties": {
+                    "rows": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/FeedRow"
+                        }
+                    }
+                }
+            },
+            "FeedRow": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "title",
+                    "items"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/FeedMedia"
+                        }
+                    }
+                }
+            },
+            "FeedMedia": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "title",
+                    "originalTitle",
+                    "mediaType",
+                    "posterPath",
+                    "backdropPath",
+                    "voteAverage",
+                    "year",
+                    "overview"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "originalTitle": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "mediaType": {
+                        "type": "string",
+                        "enum": [
+                            "movie",
+                            "tv"
+                        ]
+                    },
+                    "posterPath": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "backdropPath": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "voteAverage": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "year": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "overview": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                }
+            },
+            "HomeRequest": {
+                "type": "object",
+                "properties": {
+                    "watchedIds": {
+                        "type": "array",
+                        "description": "Останні переглянуті ID (наприклад, [\"tv_1396\", \"movie_27205\"])",
+                        "items": {
+                            "type": "string"
+                        },
+                        "default": []
+                    },
+                    "tab": {
+                        "type": "string",
+                        "enum": [
+                            "all",
+                            "movie",
+                            "tv",
+                            "cartoon",
+                            "anime"
+                        ],
+                        "default": "all"
+                    },
+                    "adult": {
+                        "type": "boolean",
+                        "default": false
+                    }
+                }
+            },
+            "HomeResponse": {
+                "type": "object",
+                "required": [
+                    "shelves"
+                ],
+                "properties": {
+                    "shelves": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/HomeShelf"
+                        }
+                    }
+                }
+            },
+            "HomeShelf": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "title",
+                    "items"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "example": "trending"
+                    },
+                    "title": {
+                        "type": "string",
+                        "example": "Зараз у тренді"
+                    },
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/MovieShort"
+                        }
+                    }
+                }
+            },
+            "SearchResponse": {
+                "type": "object",
+                "required": [
+                    "page",
+                    "total_pages",
+                    "total_results",
+                    "results"
+                ],
+                "properties": {
+                    "page": {
+                        "type": "integer",
+                        "example": 1
+                    },
+                    "total_pages": {
+                        "type": "integer",
+                        "example": 3
+                    },
+                    "total_results": {
+                        "type": "integer",
+                        "example": 48
+                    },
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/MovieShort"
+                        }
+                    }
+                }
+            },
+            "MovieShort": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "title",
+                    "overview",
+                    "vote_average",
+                    "media_type",
+                    "adult"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "example": 27205
+                    },
+                    "title": {
+                        "type": "string",
+                        "example": "Початок"
+                    },
+                    "original_title": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "example": "Inception"
+                    },
+                    "overview": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "example": "Кібер-крадій краде таємниці з підсвідомості."
+                    },
+                    "poster_path": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "example": "/oYuLEt3zVCKq57qu2F8dT7NIa6f.jpg"
+                    },
+                    "backdrop_path": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "example": "/8ZTVqvKDQ8emSGUEMjsS4yHAwrp.jpg"
+                    },
+                    "vote_average": {
+                        "type": "number",
+                        "format": "float",
+                        "example": 8.4
+                    },
+                    "release_date": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "example": "2010-07-15"
+                    },
+                    "media_type": {
+                        "type": "string",
+                        "enum": [
+                            "movie",
+                            "tv"
+                        ],
+                        "example": "movie"
+                    },
+                    "adult": {
+                        "type": "boolean",
+                        "example": false
+                    }
+                }
+            },
+            "MediaDetails": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "media_type",
+                    "title",
+                    "vote_average",
+                    "genres",
+                    "seasons"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "example": 1396
+                    },
+                    "imdb_id": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "Потрібен нативному парсеру для точного пошуку на Ashdi/Tortuga/HDVB",
+                        "example": "tt0903747"
+                    },
+                    "media_type": {
+                        "type": "string",
+                        "enum": [
+                            "movie",
+                            "tv"
+                        ]
+                    },
+                    "title": {
+                        "type": "string",
+                        "example": "Пуститися берега"
+                    },
+                    "original_title": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "example": "Breaking Bad"
+                    },
+                    "overview": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "poster_path": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "backdrop_path": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "release_date": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "example": "2008-01-20"
+                    },
+                    "year": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "example": 2008
+                    },
+                    "runtime": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "Тривалість у хвилинах (для фільмів)",
+                        "example": 148
+                    },
+                    "vote_average": {
+                        "type": "number",
+                        "format": "float",
+                        "example": 8.9
+                    },
+                    "genres": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Genre"
+                        }
+                    },
+                    "number_of_seasons": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "example": 5
+                    },
+                    "number_of_episodes": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "example": 62
+                    },
+                    "last_season": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "Номер останнього звичайного сезону (без спешлів 0) для переходу в плеєрі",
+                        "example": 5
+                    },
+                    "last_episode": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "Номер останньої серії в останньому сезоні для автопереходу",
+                        "example": 16
+                    },
+                    "seasons": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/SeasonSummary"
+                        }
+                    }
+                }
+            },
+            "Genre": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "name"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "example": 18
+                    },
+                    "name": {
+                        "type": "string",
+                        "example": "Драма"
+                    }
+                }
+            },
+            "SeasonSummary": {
+                "type": "object",
+                "required": [
+                    "season_number",
+                    "name",
+                    "episode_count"
+                ],
+                "properties": {
+                    "season_number": {
+                        "type": "integer",
+                        "example": 1
+                    },
+                    "name": {
+                        "type": "string",
+                        "example": "Сезон 1"
+                    },
+                    "episode_count": {
+                        "type": "integer",
+                        "example": 7
+                    },
+                    "poster_path": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                }
+            },
+            "SeasonDetails": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "season_number",
+                    "episodes"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "example": 1396
+                    },
+                    "season_number": {
+                        "type": "integer",
+                        "example": 1
+                    },
+                    "episodes": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/EpisodeShort"
+                        }
+                    }
+                }
+            },
+            "EpisodeShort": {
+                "type": "object",
+                "required": [
+                    "episode_number",
+                    "season_number",
+                    "name",
+                    "runtime"
+                ],
+                "properties": {
+                    "episode_number": {
+                        "type": "integer",
+                        "example": 1
+                    },
+                    "season_number": {
+                        "type": "integer",
+                        "example": 1
+                    },
+                    "name": {
+                        "type": "string",
+                        "example": "Пілотна серія"
+                    },
+                    "overview": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "still_path": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "air_date": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "example": "2008-01-20"
+                    },
+                    "runtime": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "example": 58
+                    }
+                }
+            },
+            "ErrorResponse": {
+                "type": "object",
+                "required": [
+                    "error"
+                ],
+                "properties": {
+                    "error": {
+                        "type": "string",
+                        "example": "Query must be at least 2 characters"
+                    }
+                }
+            }
+        }
+    }
+}

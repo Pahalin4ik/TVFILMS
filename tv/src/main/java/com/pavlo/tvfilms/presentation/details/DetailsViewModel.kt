@@ -1,13 +1,16 @@
 package com.pavlo.tvfilms.presentation.details
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.pavlo.tvfilms.core.provider.StreamBalancer
 import com.pavlo.tvfilms.core.network.SseClient
 import com.pavlo.tvfilms.core.network.toUserFriendlyMessage
 import com.pavlo.tvfilms.core.storage.AppPreferences
 import com.pavlo.tvfilms.data.remote.dto.StreamEvent
 import com.pavlo.tvfilms.domain.model.Comment
+import com.pavlo.tvfilms.domain.model.MediaDetails
 import com.pavlo.tvfilms.domain.repository.CatalogRepository
 import com.pavlo.tvfilms.presentation.player.ProviderOption
 import kotlinx.coroutines.Job
@@ -32,12 +35,27 @@ class DetailsViewModel(
     private val mediaType: String? = null
 ) : ViewModel() {
 
+    private data class VoiceOptionKey(
+        val provider: String?,
+        val sourceId: String?,
+        val url: String,
+        val balancer: String,
+        val track: String?,
+        val season: Int?,
+        val episode: Int?,
+        val quality: String?,
+        val headers: Map<String, String>?
+    )
+
     private val _uiState = MutableStateFlow(DetailsUiState())
     val uiState: StateFlow<DetailsUiState> = _uiState.asStateFlow()
 
     private var streamsJob: Job? = null
     private var commentsJob: Job? = null
     private var runtimeJob: Job? = null
+    private var recommendationsJob: Job? = null
+    private var recommendationsLoadKey: String? = null
+    private var adultEnabled = false
 
     private val allFetchedComments = mutableListOf<Comment>()
     private var visibleCommentsCount = 0
@@ -45,6 +63,15 @@ class DetailsViewModel(
     private var canFetchMoreFromApi = true
 
     init {
+        viewModelScope.launch {
+            appPreferences.adultContentEnabledFlow.collect { enabled ->
+                if (adultEnabled != enabled) {
+                    adultEnabled = enabled
+                    recommendationsLoadKey = null
+                    _uiState.value.details?.let { loadRecommendations(it) }
+                }
+            }
+        }
         observeSavedProgress()
         loadDetails()
     }
@@ -115,7 +142,33 @@ class DetailsViewModel(
 
             catalogRepository.getDetails(mediaId, mediaType)
                 .onSuccess { details ->
-                    loadComments(imdbId = details.imdbId, reset = true)
+                    sseClient.cacheDetails(details)
+                    viewModelScope.launch {
+                        appPreferences.saveLastWatched(
+                            com.pavlo.tvfilms.core.storage.LastWatchedItem(
+                                id = details.id,
+                                mediaType = if (details.isSeries) "tv" else "movie",
+                                title = details.title
+                            )
+                        )
+                        appPreferences.recordInterests(
+                            genreIds = details.genreIds,
+                            genreNames = details.genres,
+                            tags = emptyList(),
+                            points = 1
+                        )
+                    }
+                    Log.i(
+                        TAG,
+                        "Details loaded id=${details.id}; starting comments load imdbId=${details.imdbId ?: "none"}"
+                    )
+                    loadComments(
+                        imdbId = details.imdbId,
+                        title = details.title,
+                        originalTitle = details.originalTitle,
+                        reset = true
+                    )
+                    loadRecommendations(details)
 
                     if (!details.isSeries) {
                         _uiState.update {
@@ -180,26 +233,97 @@ class DetailsViewModel(
         }
     }
 
+    private fun loadRecommendations(details: MediaDetails) {
+        val type = if (details.isSeries) "tv" else "movie"
+        val key = "$type:${details.id}"
+        if (recommendationsLoadKey == key) return
+
+        recommendationsLoadKey = key
+        recommendationsJob?.cancel()
+        recommendationsJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(recommendations = emptyList(), recommendationsError = null)
+            }
+            catalogRepository.getRecommendations(
+                type = type,
+                id = details.id,
+                page = 1,
+                language = "uk-UA",
+                adult = adultEnabled
+            ).onSuccess { recommendations ->
+                _uiState.update {
+                    it.copy(
+                        recommendations = recommendations.filterNot { it.id == details.id },
+                        recommendationsError = null
+                    )
+                }
+            }.onFailure { throwable ->
+                recommendationsLoadKey = null
+                _uiState.update {
+                    it.copy(
+                        recommendations = emptyList(),
+                        recommendationsError = throwable.toUserFriendlyMessage(
+                            "Не вдалося завантажити рекомендації"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun loadMoreComments() {
-        val imdbId = _uiState.value.details?.imdbId ?: return
-        if (_uiState.value.isCommentsLoading || !_uiState.value.hasMoreComments) return
+        val details = _uiState.value.details ?: return
+        if (_uiState.value.isCommentsLoading || !_uiState.value.hasMoreComments) {
+            Log.d(
+                TAG,
+                "Ignoring load-more comments loading=${_uiState.value.isCommentsLoading} hasMore=${_uiState.value.hasMoreComments}"
+            )
+            return
+        }
 
         if (visibleCommentsCount < allFetchedComments.size) {
             visibleCommentsCount = (visibleCommentsCount + COMMENTS_PAGE_SIZE)
                 .coerceAtMost(allFetchedComments.size)
+            Log.i(
+                TAG,
+                "Revealed cached comments visible=$visibleCommentsCount fetched=${allFetchedComments.size}"
+            )
             publishCommentsState()
         } else if (canFetchMoreFromApi) {
-            loadComments(imdbId = imdbId, reset = false)
+            loadComments(
+                imdbId = details.imdbId,
+                title = details.title,
+                originalTitle = details.originalTitle,
+                reset = false
+            )
         }
     }
 
     fun retryComments() {
-        val imdbId = _uiState.value.details?.imdbId ?: return
-        loadComments(imdbId = imdbId, reset = allFetchedComments.isEmpty())
+        val details = _uiState.value.details ?: return
+        loadComments(
+            imdbId = details.imdbId,
+            title = details.title,
+            originalTitle = details.originalTitle,
+            reset = allFetchedComments.isEmpty()
+        )
     }
 
-    private fun loadComments(imdbId: String?, reset: Boolean) {
-        if (imdbId.isNullOrBlank()) {
+    private fun loadComments(
+        imdbId: String?,
+        title: String?,
+        originalTitle: String?,
+        reset: Boolean
+    ) {
+        Log.i(
+            TAG,
+            "Comments request requestedPage=${if (reset) 1 else currentApiCommentsPage + 1} reset=$reset imdbId=${imdbId ?: "none"} hasTitle=${!title.isNullOrBlank()} hasOriginalTitle=${!originalTitle.isNullOrBlank()}"
+        )
+        if (imdbId.isNullOrBlank() &&
+            title.isNullOrBlank() &&
+            originalTitle.isNullOrBlank()
+        ) {
+            Log.w(TAG, "Skipping comments request: no IMDb ID or title available")
             allFetchedComments.clear()
             visibleCommentsCount = 0
             canFetchMoreFromApi = false
@@ -233,17 +357,27 @@ class DetailsViewModel(
                     comments = if (reset) emptyList() else it.comments
                 )
             }
-            catalogRepository.getComments(imdbId = imdbId, page = targetPage)
+            catalogRepository.getComments(
+                imdbId = imdbId,
+                title = title,
+                originalTitle = originalTitle,
+                page = targetPage
+            )
                 .onSuccess { fetched ->
+                    Log.i(TAG, "Comments repository returned=${fetched.size} page=$targetPage")
                     val existingKeys = allFetchedComments.mapTo(HashSet()) {
-                        "${it.author}|${it.date}|${it.text.hashCode()}"
+                        it.id?.toString()
+                            ?: "${it.author}|${it.date}|${it.text.hashCode()}"
                     }
                     val uniqueNew = fetched.filter {
-                        existingKeys.add("${it.author}|${it.date}|${it.text.hashCode()}")
+                        val key = it.id?.toString()
+                            ?: "${it.author}|${it.date}|${it.text.hashCode()}"
+                        existingKeys.add(key)
                     }
 
                     if (uniqueNew.isEmpty()) {
                         canFetchMoreFromApi = false
+                        Log.i(TAG, "No new comments on page=$targetPage")
                     } else {
                         allFetchedComments.addAll(uniqueNew)
                         visibleCommentsCount = (visibleCommentsCount + COMMENTS_PAGE_SIZE)
@@ -261,6 +395,7 @@ class DetailsViewModel(
                             commentsError = throwable.toUserFriendlyMessage("Не вдалося завантажити коментарі")
                         )
                     }
+                    Log.e(TAG, "Comments request failed page=$targetPage", throwable)
                 }
         }
     }
@@ -276,6 +411,10 @@ class DetailsViewModel(
                 hasMoreComments = hasMore
             )
         }
+        Log.i(
+            TAG,
+            "Comments UI state visible=${visibleSlice.size} fetched=${allFetchedComments.size} hasMore=$hasMore"
+        )
     }
 
     fun selectSeason(seasonIndex: Int) {
@@ -414,7 +553,32 @@ class DetailsViewModel(
                                 }
                             }
                             _uiState.update { current ->
-                                val updated = current.availableVoices + newOptions
+                                val updated = (current.availableVoices + newOptions)
+                                    .distinctBy { option ->
+                                        VoiceOptionKey(
+                                            provider = option.source.provider?.id
+                                                ?: option.source.provider?.name
+                                                ?: option.providerName,
+                                            sourceId = option.source.id,
+                                            url = option.source.url,
+                                            balancer = option.balancerName,
+                                            track = option.selectedAudioTrackName,
+                                            season = option.source.season,
+                                            episode = option.source.episode,
+                                            quality = option.source.quality,
+                                            headers = option.source.headers
+                                        )
+                                    }
+                                    .sortedWith(
+                                        compareBy<ProviderOption>(
+                                            { StreamBalancer.sortKey(it.balancerName) },
+                                            { it.displayTitle.lowercase() },
+                                            { it.source.season ?: Int.MIN_VALUE },
+                                            { it.source.episode ?: Int.MIN_VALUE },
+                                            { it.providerName.lowercase() },
+                                            { it.source.url }
+                                        )
+                                    )
                                 val matchedVoice = when {
                                     preferredVoice != null -> updated.firstOrNull { isSameStudio(it, preferredVoice) }
                                     !preferredStudioName.isNullOrBlank() -> updated.firstOrNull {
@@ -467,9 +631,13 @@ class DetailsViewModel(
     private fun isSameStudio(a: ProviderOption, b: ProviderOption): Boolean {
         val studioA = a.selectedAudioTrackName ?: a.source.studio?.name ?: a.source.audioTracks.firstOrNull()
         val studioB = b.selectedAudioTrackName ?: b.source.studio?.name ?: b.source.audioTracks.firstOrNull()
-        val provA = a.source.provider?.id ?: a.source.provider?.name ?: a.providerName
-        val provB = b.source.provider?.id ?: b.source.provider?.name ?: b.providerName
-        return studioA.equals(studioB, ignoreCase = true) && provA.equals(provB, ignoreCase = true)
+        if (!studioA.equals(studioB, ignoreCase = true)) return false
+        if (a.balancerName != "Прямий потік" && b.balancerName != "Прямий потік") {
+            return a.balancerName.equals(b.balancerName, ignoreCase = true)
+        }
+        val siteA = a.source.provider?.id ?: a.source.provider?.name ?: a.providerName
+        val siteB = b.source.provider?.id ?: b.source.provider?.name ?: b.providerName
+        return siteA.equals(siteB, ignoreCase = true)
     }
 
     private fun matchesSavedNames(
@@ -480,7 +648,9 @@ class DetailsViewModel(
         val studio = option.selectedAudioTrackName ?: option.source.studio?.name ?: option.source.audioTracks.firstOrNull()
         val prov = option.source.provider?.name ?: option.providerName
         val studioMatch = studio.equals(savedStudio, ignoreCase = true)
-        val provMatch = savedProvider.isNullOrBlank() || prov.equals(savedProvider, ignoreCase = true)
+        val provMatch = savedProvider.isNullOrBlank() ||
+            prov.equals(savedProvider, ignoreCase = true) ||
+            option.balancerName.equals(savedProvider, ignoreCase = true)
         return studioMatch && provMatch
     }
 
@@ -489,6 +659,9 @@ class DetailsViewModel(
         streamsJob = null
         runtimeJob?.cancel()
         runtimeJob = null
+        if (recommendationsJob?.isActive == true) recommendationsLoadKey = null
+        recommendationsJob?.cancel()
+        recommendationsJob = null
     }
 
     override fun onCleared() {
@@ -499,7 +672,8 @@ class DetailsViewModel(
     }
 
     companion object {
-        private const val COMMENTS_PAGE_SIZE = 10
+        private const val TAG = "DetailsViewModel"
+        private const val COMMENTS_PAGE_SIZE = 5
 
         fun provideFactory(
             catalogRepository: CatalogRepository,

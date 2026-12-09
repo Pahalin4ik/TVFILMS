@@ -1,8 +1,11 @@
 package com.pavlo.tvfilms.data.repository
 
-import com.pavlo.tvfilms.data.remote.UaFilmsApi
+import com.pavlo.tvfilms.data.remote.TmdbApi
+import com.pavlo.tvfilms.data.remote.dto.HomeRequestDto
 import com.pavlo.tvfilms.data.remote.dto.EpisodeItemDto
 import com.pavlo.tvfilms.data.remote.dto.MovieShortDto
+import com.pavlo.tvfilms.data.remote.dto.FeedMediaDto
+import com.pavlo.tvfilms.core.network.NativeCommentsScraper
 import com.pavlo.tvfilms.domain.model.Comment
 import com.pavlo.tvfilms.domain.model.Episode
 import com.pavlo.tvfilms.domain.model.HomeSection
@@ -10,46 +13,51 @@ import com.pavlo.tvfilms.domain.model.MediaDetails
 import com.pavlo.tvfilms.domain.model.MediaItem
 import com.pavlo.tvfilms.domain.model.Season
 import com.pavlo.tvfilms.domain.repository.CatalogRepository
+import com.pavlo.tvfilms.domain.repository.SearchPage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
-import retrofit2.HttpException
-
 class CatalogRepositoryImpl(
-    private val api: UaFilmsApi
+    private val api: TmdbApi,
+    private val commentsScraper: NativeCommentsScraper
 ) : CatalogRepository {
 
-    override suspend fun getHomeSections(): Result<List<HomeSection>> = runCatching {
-        val home = api.getHome()
-        val sections = mutableListOf<HomeSection>()
-
-        if (home.trending.isNotEmpty()) {
-            sections.add(HomeSection("Тренди тижня", home.trending.map { it.toDomain() }))
+    override suspend fun getFeed(
+        section: String,
+        favGenres: List<String>,
+        favTags: List<String>,
+        includeAdult: Boolean
+    ): Result<List<HomeSection>> = runCatching {
+        api.getFeed(
+            section = section,
+            favGenres = favGenres.joinToString(",").ifBlank { null },
+            favTags = favTags.joinToString(",").ifBlank { null },
+            includeAdult = includeAdult
+        ).rows.map { row ->
+            HomeSection(row.title, row.items.map { it.toDomain() })
         }
-        if (home.recommended.isNotEmpty()) {
-            sections.add(HomeSection("Рекомендації", home.recommended.map { it.toDomain() }))
-        }
-        if (home.ukrainian.isNotEmpty()) {
-            sections.add(HomeSection("Українське кіно", home.ukrainian.map { it.toDomain() }))
-        }
-        if (home.cartoons.isNotEmpty()) {
-            sections.add(HomeSection("Мультфільми", home.cartoons.map { it.toDomain() }))
-        }
-        if (home.anime.isNotEmpty()) {
-            sections.add(HomeSection("Аніме", home.anime.map { it.toDomain() }))
-        }
-
-        sections
     }
 
-    override suspend fun search(query: String, page: Int): Result<List<MediaItem>> = runCatching {
-        if (query.isBlank()) return@runCatching emptyList()
-        val response = api.search(query = query, page = page)
-        response.results.map { it.toDomain() }
+    override suspend fun getHomeSections(
+        watchedIds: List<String>,
+        tab: String,
+        adult: Boolean
+    ): Result<List<HomeSection>> = runCatching {
+        val home = api.getHome(HomeRequestDto(watchedIds, tab, adult))
+        home.shelves.map { shelf ->
+            HomeSection(shelf.title, shelf.items.map { it.toDomain() })
+        }
+    }
+
+    override suspend fun search(query: String, page: Int, adult: Boolean): Result<SearchPage> = runCatching {
+        if (query.isBlank()) return@runCatching SearchPage(emptyList(), page, 0)
+        val response = api.search(query = query, page = page, adult = adult)
+        SearchPage(
+            items = response.results.map { it.toDomain() },
+            page = response.page ?: page,
+            totalPages = response.totalPages ?: page
+        )
     }
 
     override suspend fun getDetails(id: String, type: String?): Result<MediaDetails> = runCatching {
@@ -60,25 +68,15 @@ class CatalogRepositoryImpl(
         }
         val cleanId = id.removePrefix("tv_").removePrefix("movie_")
 
-        val dto = when (resolvedType) {
-            "tv" -> try {
-                api.getDetails(id = cleanId, type = "tv")
-            } catch (e: HttpException) {
-                if (e.code() == 404) api.getDetails(id = cleanId, type = "movie") else throw e
-            }
-            "movie" -> try {
-                api.getDetails(id = cleanId, type = "movie")
-            } catch (e: HttpException) {
-                if (e.code() == 404) api.getDetails(id = cleanId, type = "tv") else throw e
-            }
-            else -> try {
-                api.getDetails(id = cleanId, type = "movie")
-            } catch (e: HttpException) {
-                if (e.code() == 404) api.getDetails(id = cleanId, type = "tv") else throw e
-            }
+        val resolved = resolvedType ?: "movie"
+        val dto = try {
+            api.getDetails(type = resolved, id = cleanId)
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() != 404) throw e
+            api.getDetails(type = if (resolved == "tv") "movie" else "tv", id = cleanId)
         }
 
-        val isSeries = dto.type == "tv" || (dto.totalSeasons ?: 0) > 0 || !dto.seasons.isNullOrEmpty()
+        val isSeries = dto.mediaType == "tv" || (dto.totalSeasons ?: 0) > 0 || !dto.seasons.isNullOrEmpty()
 
         val seasons = if (isSeries) {
             val seasonMetaMap = dto.seasons?.associateBy { it.seasonNumber }.orEmpty()
@@ -92,12 +90,12 @@ class CatalogRepositoryImpl(
                 seasonNumbers.map { seasonNum ->
                     async {
                         val sMeta = seasonMetaMap[seasonNum]
-                        val fallbackTitle = sMeta?.title ?: sMeta?.name ?: "Сезон $seasonNum"
+                        val fallbackTitle = sMeta?.name ?: "Сезон $seasonNum"
                         try {
                             val seasonDetails = api.getSeasonEpisodes(cleanId, seasonNum)
                             Season(
                                 seasonNumber = seasonNum,
-                                title = seasonDetails.title ?: fallbackTitle,
+                                title = fallbackTitle,
                                 episodes = seasonDetails.episodes.map { it.toDomain() }
                             )
                         } catch (e: Exception) {
@@ -116,58 +114,62 @@ class CatalogRepositoryImpl(
             emptyList()
         }
 
-        val resolvedRuntime = (dto.runtime ?: dto.duration ?: dto.episodeRunTime?.firstOrNull())
-            ?.takeIf { it > 0 }
+        val resolvedRuntime = dto.runtime?.takeIf { it > 0 }
 
         MediaDetails(
-            id = dto.idString,
+            id = dto.id.toString(),
             imdbId = dto.imdbId,
             title = dto.title ?: "Без назви",
             originalTitle = dto.originalTitle,
             description = dto.overview,
-            posterUrl = dto.posterUrl,
-            backdropUrl = dto.backdropUrl,
+            posterUrl = tmdbImageUrl(dto.posterPath, "w500"),
+            backdropUrl = tmdbImageUrl(dto.backdropPath, "w1280"),
             year = dto.year,
             runtimeMinutes = resolvedRuntime,
             rating = dto.rating,
-            genres = dto.genres,
+            genres = dto.genres.map { it.name },
+            genreIds = dto.genres.map { it.id },
             isSeries = isSeries,
+            lastSeason = dto.lastSeason,
+            lastEpisode = dto.lastEpisode,
             seasons = seasons
         )
     }
 
-    override suspend fun getComments(imdbId: String, page: Int): Result<List<Comment>> = runCatching {
-        if (imdbId.isBlank()) return@runCatching emptyList()
-        api.getComments(imdbId = imdbId, page = page)
-            .mapNotNull { dto ->
-                val cleanText = dto.text?.trim().orEmpty()
-                if (cleanText.isEmpty()) return@mapNotNull null
+    override suspend fun getComments(
+        imdbId: String?,
+        title: String?,
+        originalTitle: String?,
+        page: Int
+    ): Result<List<Comment>> = runCatching {
+        commentsScraper.getComments(
+            imdbId = imdbId,
+            title = title,
+            originalTitle = originalTitle,
+            page = page
+        )
+    }
 
-                val authorObj = dto.author as? JsonObject
-                val authorName = (
-                        authorObj?.get("name")?.jsonPrimitive?.contentOrNull
-                            ?: (dto.author as? JsonPrimitive)?.contentOrNull
-                        )?.trim()?.takeIf { it.isNotEmpty() } ?: "Глядач"
-
-                val rawAvatar = (
-                        authorObj?.get("avatar")?.jsonPrimitive?.contentOrNull
-                            ?: dto.avatar
-                        )?.trim()?.takeIf { it.isNotEmpty() }
-
-                val resolvedAvatar = when {
-                    rawAvatar == null -> null
-                    rawAvatar.startsWith("http") -> rawAvatar
-                    rawAvatar.startsWith("//") -> "https:$rawAvatar"
-                    else -> "https://uakino.best$rawAvatar"
-                }
-
-                Comment(
-                    author = authorName,
-                    date = dto.date?.trim().orEmpty(),
-                    text = cleanText,
-                    avatarUrl = resolvedAvatar
-                )
-            }
+    override suspend fun getRecommendations(
+        type: String,
+        id: String,
+        page: Int,
+        language: String?,
+        adult: Boolean
+    ): Result<List<MediaItem>> = try {
+        Result.success(
+            api.getRecommendations(
+                type = type,
+                id = id,
+                page = page,
+                language = language,
+                adult = adult
+            ).map { it.toDomain() }
+        )
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(error)
     }
 
     private fun MovieShortDto.toDomain(): MediaItem {
@@ -180,15 +182,30 @@ class CatalogRepositoryImpl(
             year = yearStr?.toIntOrNull(),
             rating = voteAverage,
             quality = null,
-            isSeries = mediaType == "tv" || (!firstAirDate.isNullOrBlank() && releaseDate.isNullOrBlank())
+            isSeries = mediaType == "tv" || (!firstAirDate.isNullOrBlank() && releaseDate.isNullOrBlank()),
+            originalTitle = originalTitle ?: originalName,
+            mediaType = mediaType ?: if (!firstAirDate.isNullOrBlank() && releaseDate.isNullOrBlank()) "tv" else "movie"
         )
     }
+
+    private fun FeedMediaDto.toDomain(): MediaItem =
+        MediaItem(
+            id = id.toString(),
+            title = title,
+            posterUrl = tmdbImageUrl(posterPath, "w342"),
+            year = year,
+            rating = voteAverage,
+            quality = null,
+            isSeries = mediaType == "tv",
+            originalTitle = originalTitle,
+            mediaType = mediaType
+        )
 
     private fun EpisodeItemDto.toDomain(): Episode {
         return Episode(
             episodeNumber = episodeNumber,
             title = title ?: "Серія $episodeNumber",
-            duration = runtime?.let { "$it хв" }
+            runtime = runtime
         )
     }
 

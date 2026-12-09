@@ -7,7 +7,9 @@ data class MediaItem(
     val year: Int?,
     val rating: Double?,
     val quality: String?,
-    val isSeries: Boolean
+    val isSeries: Boolean,
+    val originalTitle: String? = null,
+    val mediaType: String? = null
 )
 
 data class HomeSection(
@@ -18,7 +20,7 @@ data class HomeSection(
 data class Episode(
     val episodeNumber: Int,
     val title: String,
-    val duration: String?
+    val runtime: Int? = null
 )
 
 data class Season(
@@ -28,10 +30,13 @@ data class Season(
 )
 
 data class Comment(
+    val id: Long? = null,
     val author: String,
     val date: String,
     val text: String,
-    val avatarUrl: String?
+    val avatarUrl: String?,
+    val rating: Int = 0,
+    val replies: List<Comment> = emptyList()
 )
 
 data class MediaDetails(
@@ -46,6 +51,9 @@ data class MediaDetails(
     val runtimeMinutes: Int? = null,
     val rating: Double?,
     val genres: List<String>,
+    val genreIds: List<Int> = emptyList(),
     val isSeries: Boolean,
+    val lastSeason: Int? = null,
+    val lastEpisode: Int? = null,
     val seasons: List<Season>
 )

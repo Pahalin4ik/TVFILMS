@@ -81,7 +81,9 @@ class PlayerViewModel(
         initialSource?.let {
             playSource(it, initialStartPositionMs = initialPositionMs)
         }
-        startSseStream()
+        if (initialSource == null) {
+            startSseStream()
+        }
         startProgressTracker()
     }
 
@@ -264,6 +266,8 @@ class PlayerViewModel(
         initialStartPositionMs: Long = 0L
     ) {
         if (isReleased) return
+        sseJob?.cancel()
+        sseJob = null
         seekDebounceJob?.cancel()
         pendingSeekPositionMs = null
         val startPos = when {
@@ -557,9 +561,18 @@ class PlayerViewModel(
         if (duration <= 0L) return
 
         val activeSource = _uiState.value.activeSource
-        val activeOption = _uiState.value.availableSources.firstOrNull {
-            it.source.url == activeSource?.url &&
-                    (currentAudioTrackName == null || it.selectedAudioTrackName == currentAudioTrackName)
+        val activeOption = activeSource?.let { selectedSource ->
+            val selectedSite = selectedSource.provider?.id ?: selectedSource.provider?.name
+            _uiState.value.availableSources.firstOrNull { option ->
+                option.source.url == selectedSource.url &&
+                    (selectedSource.balancer.isNullOrBlank() ||
+                        option.source.balancer.equals(selectedSource.balancer, ignoreCase = true)) &&
+                    (selectedSite.isNullOrBlank() ||
+                        (option.source.provider?.id ?: option.source.provider?.name)
+                            .equals(selectedSite, ignoreCase = true)) &&
+                    (currentAudioTrackName == null ||
+                        option.selectedAudioTrackName == currentAudioTrackName)
+            }
         }
         val studio = currentAudioTrackName
             ?: activeOption?.selectedAudioTrackName
@@ -599,6 +612,13 @@ class PlayerViewModel(
                         studioName = studio,
                         providerName = provider
                     )
+                )
+                val progressRatio = if (duration > 0L) targetPosition.toDouble() / duration.toDouble() else 0.0
+                appPreferences.recordInterests(
+                    genreIds = emptyList(),
+                    genreNames = emptyList(),
+                    tags = emptyList(),
+                    points = if (progressRatio > 0.90) 5 else 3
                 )
             }
         }

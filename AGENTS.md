@@ -1,165 +1,192 @@
-# AGENTS.md — AI Agent Guidelines for TVFILMS
+# AGENTS.md — TVFILMS
 
-This document provides guidelines, architectural principles, coding standards, and operational instructions for AI agents (and developers) working on the **TVFILMS** repository.
+## Огляд
 
----
+TVFILMS — нативний Android TV застосунок для каталогу, пошуку, перегляду і відтворення фільмів/серіалів. Основні вимоги: DPAD, 10-foot UI, мінімум RAM і мережевого навантаження.
 
-## 📌 Project Overview
+- Kotlin `2.2.10`, Gradle/AGP `9.2.1`, JDK 21.
+- Android: `compileSdk=36`, `minSdk=23`, `targetSdk=36`.
+- Jetpack Compose for TV; архітектура Clean Architecture + MVVM.
+- Manual DI через `AppContainer`; Hilt/Koin немає.
+- Пакет: `com.pavlo.tvfilms`.
 
-**TVFILMS** is a native **Android TV** application designed for browsing, searching, and streaming movies and TV series with Ukrainian localization.
+## Модулі та розподіл обов'язків
 
-- **Primary Target**: Android TV devices (SDK 23+, `compileSdk` 36, 10-foot UI experience).
-- **Core Focus**: DPAD remote control navigation, real-time video stream discovery via Server-Sent Events (SSE), and ExoPlayer HLS video playback.
-- **Architecture**: Clean Architecture + MVVM with manual Dependency Injection (`AppContainer`).
+- `:tv` — єдиний Gradle-модуль Android TV.
+- Backend/Hono-директорія у workspace відсутня. Серверні source-файли не входять до репозиторію.
+- Публічний API задається як:
+  `BuildConfig.TMDB_API_BASE_URL=https://tmdbapi-tawny.vercel.app/api/`.
+- `openapi.json` — локальна схема контрактів TMDB API для клієнта.
+- Бекенд/API відповідає за TMDB-каталог, фіди, пошук, деталі, сезони та рекомендації.
+- Клієнт самостійно робить нативний пошук джерел та озвучок, парсинг стрімів і плеєр:
+  джерела/балансери, subtitles/audio, прогрес перегляду, останній перегляд,
+  статистику жанрів/тем і налаштування.
 
----
+## Ключові файли
 
-## 🛠 Tech Stack & Tooling
+- Entry/navigation:
+  - `tv/src/main/java/com/pavlo/tvfilms/MainActivity.kt`
+  - `presentation/navigation/Screen.kt`
+- Екрани та ViewModel:
+  - `presentation/home/HomeScreen.kt`, `HomeViewModel.kt`, `HomeUiState.kt`
+  - `presentation/details/DetailsScreen.kt`, `DetailsViewModel.kt`, `DetailsUiState.kt`
+  - `presentation/search/SearchScreen.kt`, `SearchViewModel.kt`
+  - `presentation/player/PlayerScreen.kt`, `PlayerViewModel.kt`, `PlayerUiState.kt`, `PlayerControls.kt`
+  - `presentation/settings/SettingsScreen.kt`
+- UI-компоненти:
+  - `presentation/components/MediaCard.kt`, `MediaRow.kt`
+- Network/data:
+  - `data/remote/TmdbApi.kt`
+  - `data/remote/dto/CatalogDto.kt`, `StreamEventDto.kt`
+  - `data/repository/CatalogRepositoryImpl.kt`
+  - `domain/repository/CatalogRepository.kt`
+- Domain-моделі:
+  - `domain/model/MediaModels.kt`, `ContinueWatchingItem.kt`, `MediaSearchQuery.kt`
+- Shared HTTP/player/storage:
+  - `di/AppContainer.kt` — singleton-контейнер, спільний `OkHttpClient`
+  - `core/network/SseClient.kt` — callbackFlow wrapper і кеш деталей
+  - `core/network/NativeCommentsScraper.kt`
+  - `core/player/TvPlayerManager.kt` — Media3/ExoPlayer HLS, tracks, release
+  - `core/storage/AppPreferences.kt` — DataStore Preferences
+- Нативні джерела:
+  - `core/provider/NativeStreamAggregator.kt`
+  - `core/provider/MediaProvider.kt`
+  - `core/provider/PlayerJsExtractor.kt`
+  - `core/provider/StreamBalancer.kt`
+  - `core/provider/providers/*.kt`
 
-| Component | Technology | Version / Specification |
-| :--- | :--- | :--- |
-| **Language** | Kotlin | `2.2.10` |
-| **Build System** | Gradle (KTS) / AGP | `9.2.1` |
-| **Java Compatibility** | JDK | `21` |
-| **SDK Config** | `compileSdk` / `minSdk` / `targetSdk` | `36` / `23` / `36` |
-| **UI Framework** | Jetpack Compose for TV | `androidx.tv.material3:1.0.0-alpha10`, `androidx.tv.foundation:1.0.0-alpha10` |
-| **Media Player** | AndroidX Media3 (ExoPlayer) | `1.5.1` (`media3-exoplayer`, `media3-exoplayer-hls`, `media3-ui`) |
-| **Networking** | Retrofit 2 + OkHttp 4 | `2.11.0` / `4.12.0` (`okhttp-sse` for EventSource) |
-| **Serialization** | `kotlinx.serialization` | `1.7.3` |
-| **Storage** | DataStore Preferences | `1.1.2` |
-| **Image Loading** | Coil Compose | `2.7.0` |
+## API-контракти
 
----
+Основні методи `TmdbApi` і відповідні ендпоінти API:
 
-## 📂 Architecture & Directory Structure
+- `GET feed/{section}`: sections `home|movies|series|cartoons|anime`;
+  query `favGenres`, `favTags`, `includeAdult`, `language`.
+  Відповідь: `FeedResponseDto(rows: List<FeedRowDto>)`.
+- `POST home`: `HomeRequestDto(watchedIds, tab, adult)`;
+  legacy/alternate контракт повертає `HomeResponseDto(shelves)`.
+- `GET search`: query `q`, `type=all|movie|tv`, `page`, `adult`.
+- `GET details/{type}/{id}`: `type=movie|tv`, TMDB ID.
+- `GET tv/{id}/seasons/{season}`: список епізодів сезону.
+- `GET recommendations/{type}/{id}`:
+  query `page`, `language`, `adult`; коди типу `movie|tv`.
 
-The project strictly adheres to **Clean Architecture** combined with **MVVM** and **Manual DI**.
+Інваріанти:
+- DTO мають бути `@Serializable`; Retrofit DTO не протікають у Presentation.
+- DTO мапляться у domain-моделі в `CatalogRepositoryImpl`.
+- Для adult-фільтрації ім'я параметра різниться: feed використовує `includeAdult`,
+  пошук/рекомендації в поточному Retrofit-клієнті використовують `adult`.
+- `adultContentEnabled` у `AppPreferences` є єдиним джерелом правди про 18+.
+  Не вводити друге сховище/override цього стану. Передача в REST суворо узгоджена:
+  `feed` → `includeAdult`, пошук і рекомендації → `adult`; нові назви параметрів
+  визначати лише після перевірки `TmdbApi` і `openapi.json`.
+- Рядки `MediaCard`/`MediaRow` мають передавати коректний `mediaType`.
+- `runtime` є в деталях і епізодах і може бути `null`.
+- У стрімах зберігати `Referer`, `Origin`, `User-Agent` там, де вони потрібні;
+  реалізація headers знаходиться переважно в `PlayerJsExtractor.kt`.
+- Нативні джерела мають діяти як вузли потоку — не очікувати готовий кадр у UI.
 
+Повний контракт `/feed`, `/home`, `/search`, `/details`, `/tv`, `/recommendations`
+є у `openapi.json`.
+
+## Локальний стан і кеш
+
+- `AppPreferences` на DataStore Preferences зберігає:
+  прогрес `continueWatching`, `subtitlePreference`, перемикач `adultContentEnabled`,
+  `lastWatched`, жанрові/тематичні бали.
+- `Adult=18+` миттєво змінює параметри запитів у фіді/пошуку/рекомендаціях.
+- Genre/tags: +1 за відкриття картки/деталей, +3 за старт перегляду,
+  +5 за перегляд >90%, зі старінням балів у сховищі.
+- `HomeViewModel` тримає LinkedHashMap до 4 розділів, TTL 10 хвилин.
+  Ключ включає section, adult, favGenres, favTags і останній перегляд.
+  Повторне перемикання не має робити мережевий запит; новий запит — при cache miss,
+  TTL, або зміні параметрів. На старті завантажується лише поточна вкладка.
+- `SearchViewModel` тримає помірний in-memory LRU кеш пошуку.
+- `SseClient.detailsCache` є легким LRU-кешем деталей (`LruCache`, 20 записів).
+  Він кешує лише наявні доменні деталі для нативного пошуку стрімів і ключується
+  повним/чистим TMDB ID. Не прив'язувати цей кеш назавжди до одного стану
+  `continueWatching`; не зберігати тут поточний прогрес як частину деталей і не
+  розширювати кеш подіями/повними списками джерел поза потребою RAM.
+- SQLite і довготривалий дисковий кеш медіа-контенту не використовуються.
+
+## Android TV/UI і D-Pad
+
+- Використовувати `androidx.tv.material3.*` та `androidx.tv.foundation.*`,
+  а не стандартні mobile Material-компоненти, де є TV-аналог.
+- Усі інтерактивні елементи мають DPAD-фокус: `focusable`, `onFocusChanged`,
+  `FocusRequester`, `onPreviewKeyEvent`/DPAD handlers.
+- Порядок фокусу шапки: `Головна | Фільми | Серіали | Мультфільми | Аніме |
+  Пошук | Налаштування`.
+- Обрана вкладка є стартовою точкою фокусу після входу та перемикання;
+  повернення з налаштувань/деталей не має скидати активну вкладку.
+- Фокусні індикатори: суцільна рамка/фон, 10-foot розміри.
+- Заборонено: тяжкі анімації, blur, glow, тіні, scale-анімації карток,
+  додаткові анімації чи великі зображення поза розумним розміром.
+- `DetailsScreen` використовує локальні Compose-кластери `BringIntoView`.
+  Для полів/серій не видаляти `NoBringIntoViewSpec` і `DefaultBringIntoViewSpec`
+  без перевірки прокрутки та DPAD.
+
+## Стріми, плеєр і lifecycle
+
+- Нативний пошук стрімів використовує `NativeStreamAggregator`.
+- Максимальна конкурентність provider-пошуку: `Semaphore(3)`.
+- Джерела дедуплікуються за повним `SourceKey`, потім сортуються за balancer,
+  season/episode, voice/studio/provider/url.
+- Пріоритетне групування та впорядкування варіантів базується на балансері
+  (`Ashdi`, `Tortuga`, `Wormhole`, `HDVBua`, `BambooUA`, `MoonAnime` та інші)
+  і далі враховує озвучку/серію, а не вибудовує джерела лише за сайтом-провайдером.
+- Повний ключ дедуплікації має зберігати провайдера, джерело, balancer, озвучку,
+  студію, audio tracks, quality/type, season/episode та HTTP headers.
+  Не видаляти/об'єднувати джерела так, щоб пропали `Referer`, `Origin`, `User-Agent`
+  або було втрачено прив'язку до провайдера й конкретного джерела.
+- Не видаляйте дедуплікацію, провайдерське групування і фільтрацію HTTP URL.
+- Скасувати stream/comments/recommendation jobs при виході або зміні запиту.
+- `TvPlayerManager.release()` обов'язково викликається при виході/диспозі плеєра.
+- `PlayerViewModel` скасовує active SSE, debounce, progress і menu jobs перед release.
+- Не запускайте пошук усіх provider одночасно поза семафором і не обрізайте
+  headers у `StreamSourceDto`.
+
+## Архітектурні правила змін
+
+- DTO -> Repository -> Domain -> ViewModel -> Compose UI.
+- Не передавайте Retrofit DTO у UI.
+- ViewModels expose immutable `StateFlow<UiState>`; не створювати Android-залежні UI state.
+- Нові dependency/singleton реєструвати в `AppContainer` через `by lazy`.
+- Нові екрани додавати у `Screen.kt` і стек `MainActivity`.
+- Використовувати існуючі coroutine jobs і скасування старих запитів.
+- Зберігати легкий in-memory state; не додавати SQLite/WebView/диск-кеш.
+- Оформлення UI та кодові рядки переважно українською в доменному контексті.
+- Коментарі лаконічні і пояснюють нетривіальну D-Pad/network/lifecycle логіку.
+
+## Збірка та перевірка
+
+```bash
+./gradlew :tv:assembleDebug
+./gradlew :tv:testDebugUnitTest
+./gradlew :tv:assembleRelease
+./gradlew clean
+adb connect <TV_IP_ADDRESS>:5555
+adb install tv/build/outputs/apk/debug/tv-debug.apk
 ```
-TVFILMS/
-├── build.gradle.kts
-├── settings.gradle.kts
-├── gradle/libs.versions.toml
-└── tv/                                # Main Android TV Application module
-    └── src/main/java/com/pavlo/tvfilms/
-        ├── UaFilmsApplication.kt      # Application entrypoint & Coil ImageLoader initialization
-        ├── MainActivity.kt            # Root Activity managing UI state stack & navigation
-        ├── core/                      # Infrastructure & Utilities
-        │   ├── network/               # AuthInterceptor, SseClient, NetworkUtils
-        │   ├── player/                # TvPlayerManager (ExoPlayer wrapper & lifecycle)
-        │   ├── storage/               # AppPreferences (DataStore wrapper)
-        │   └── ui/                    # Coil setup for Android TV
-        ├── data/                      # Data Layer
-        │   ├── remote/                # Retrofit API definitions & DTOs
-        │   │   ├── dto/               # CatalogDto, StreamEventDto, StreamSourceDto
-        │   │   └── UaFilmsApi.kt
-        │   └── repository/            # Repository implementations (e.g., CatalogRepositoryImpl)
-        ├── di/                        # Dependency Injection
-        │   └── AppContainer.kt        # App-scoped dependencies container
-        ├── domain/                    # Domain Layer
-        │   ├── model/                 # Domain entities (MediaItem, ContinueWatchingItem)
-        │   └── repository/            # Repository contracts (CatalogRepository)
-        ├── presentation/              # Presentation / UI Layer
-        │   ├── components/            # Reusable TV UI components (MediaCard, MediaRow)
-        │   ├── details/               # Movie/Series Details screen & ViewModel
-        │   ├── home/                  # Home screen catalog & ViewModel
-        │   ├── navigation/            # Screen sealed class definitions
-        │   ├── player/                # Media3 Player screen, UI state & custom controls
-        │   ├── search/                # Catalog Search screen & ViewModel
-        │   └── settings/              # Settings & API key configuration dialog
-        └── ui/theme/                  # TV Material 3 Theme, Typography, Colors
-```
 
----
+Для Android змін мінімальна перевірка — успішний `:tv:assembleDebug`.
+Backend-тестового workflow у workspace немає; окремого package/runner для бекенду немає.
 
-## 🧱 Dependency Injection Pattern
+## Типові пастки
 
-The app uses **Manual Dependency Injection** via `AppContainer` (no Hilt/Koin).
+- Не додавати одночасне завантаження всіх 5 вкладок Home.
+- Не обирати всі елементи кешу як відносні до поточного `continueWatching`;
+  кеш має ключ і окремий TTL.
+- Не видаляти `CancelStreams` при виході з Details або змінах сезону/епізоду.
+- Не змінювати формат `MediaItem.id`: він може використовувати чистий TMDB ID у картках
+  і потребує нормалізації префіксів `tv_`/`movie_` у Details.
+- Не відправляти різні назви adult-параметра (`includeAdult`/`include_adult`/`adult`)
+  як взаємозамінні поза API-контрактом.
+- Не ламати D-Pad фокус при повороті callback `onClick` та `onFocusChanged`.
+- Не знижувати буфер/track-логіку плеєра для економії RAM без перевірки HLS playback.
 
-1. **`AppContainer` Scope**: Holds singletons (`AppPreferences`, `SseClient`, `Retrofit`, `UaFilmsApi`, `CatalogRepository`).
-2. **Accessing Dependencies**:
-   ```kotlin
-   val app = context.applicationContext as UaFilmsApplication
-   val catalogRepository = app.container.catalogRepository
-   val appPreferences = app.container.appPreferences
-   ```
-3. **ViewModel Injection**: Pass dependencies via custom `ViewModelProvider.Factory` created inside each ViewModel's `companion object`.
+## Чекліст перед завершенням задачі
 
-When adding new services or repositories:
-- Declare them in [AppContainer.kt](file:///Users/admin/AndroidStudioProjects/TVFILMS/tv/src/main/java/com/pavlo/tvfilms/di/AppContainer.kt) using `by lazy`.
-
----
-
-## 📺 Android TV UI & DPAD Rules
-
-When building or updating UI components:
-
-1. **Use TV Material 3**:
-   - Always prefer `androidx.tv.material3.*` (e.g., `Surface`, `Button`, `Text`, `Carousel`, `Card`) over standard mobile `androidx.compose.material3.*`.
-2. **DPAD Focus Management**:
-   - All interactive elements **MUST** handle DPAD focus (`Modifier.focusable()`, `onFocusChanged`, or TV components' builtin focus handling).
-   - Ensure clear focus visual indications (scaling, border, or glow on focus).
-   - Avoid mouse/touch assumptions — test navigation with arrow keys (`DPAD_UP`, `DPAD_DOWN`, `DPAD_LEFT`, `DPAD_RIGHT`, `DPAD_CENTER`/`ENTER`).
-3. **10-Foot UI Experience**:
-   - Maintain readable text sizes, large focus targets, and comfortable padding for viewing from a distance.
-
----
-
-## 📡 Networking & Real-Time Streams (SSE)
-
-- **REST API Base URL**: `https://films.aartzz.pp.ua/`
-- **Auth Interceptor**: Automatically attaches `X-Api-Key` header if configured in `AppPreferences`.
-- **Server-Sent Events (SSE)**: Real-time stream search is handled asynchronously via [SseClient.kt](file:///Users/admin/AndroidStudioProjects/TVFILMS/tv/src/main/java/com/pavlo/tvfilms/core/network/SseClient.kt). Use Kotlin `callbackFlow` to stream events to ViewModels.
-
----
-
-## 🍿 Media3 ExoPlayer Management
-
-- Video playback is encapsulated inside [TvPlayerManager.kt](file:///Users/admin/AndroidStudioProjects/TVFILMS/tv/src/main/java/com/pavlo/tvfilms/core/player/TvPlayerManager.kt).
-- **Features**: HLS stream playback, audio track switching, subtitle track selection, speed adjustment, and position tracking.
-- **Lifecycle Rule**: `TvPlayerManager.release()` **MUST** be called when player screens are disposed or activity is stopped.
-
----
-
-## ⚙️ Build, Test, & Execution Commands
-
-Run Gradle commands using the wrapper script `./gradlew`:
-
-- **Assemble Debug APK**:
-  ```bash
-  ./gradlew :tv:assembleDebug
-  ```
-- **Assemble Release APK**:
-  ```bash
-  ./gradlew :tv:assembleRelease
-  ```
-- **Run Unit Tests**:
-  ```bash
-  ./gradlew :tv:testDebugUnitTest
-  ```
-- **Clean Build**:
-  ```bash
-  ./gradlew clean
-  ```
-- **Install on Android TV Device via ADB**:
-  ```bash
-  adb connect <TV_IP_ADDRESS>:5555
-  adb install tv/build/outputs/apk/debug/tv-debug.apk
-  ```
-
----
-
-## 🤖 Instructions & Rules for AI Agents
-
-When implementing features, fixing bugs, or refactoring code:
-
-1. **Maintain Architectural Boundaries**:
-   - Do not leak Retrofit DTOs into the Presentation layer; map DTOs to Domain models in Repositories.
-   - Keep ViewModels decoupled from Android UI views; exposure state strictly using immutable `StateFlow<UiState>`.
-2. **Follow Existing Conventions**:
-   - Preserve existing Kotlin idioms, package naming, and state management patterns.
-   - Write clear, concise code with comments explaining non-trivial logic (e.g. DPAD key interceptors, SSE flow handling).
-3. **Never Edit Files via Shell Scripts**:
-   - Use built-in IDE file editing tools (`write_file`, `replace_file_content`, `multi_replace_file_content`).
-4. **Build & Verify Before Completion**:
-   - Always run `./gradlew :tv:assembleDebug` to verify that code compiles cleanly without errors.
+- Не чіпати зайві файли поза конкретною задачею.
+- При зміні API-контракту звірити `TmdbApi.kt` і `openapi.json`; не вигадувати параметри.
+- Для Android-коду прогнати `./gradlew :tv:assembleDebug`.
+- У звіті розділяти виконані зміни і припущення/речі, які не вдалося перевірити.

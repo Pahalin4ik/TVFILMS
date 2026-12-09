@@ -5,7 +5,8 @@ import com.pavlo.tvfilms.data.remote.dto.StreamSourceDto
 sealed class Screen {
     object Home : Screen()
     object Search : Screen()
-    data class Details(val movieId: String) : Screen()
+    object Settings : Screen()
+    data class Details(val movieId: String, val mediaType: String? = null) : Screen()
     data class Player(
         val movieId: String,
         val title: String = "",
