@@ -1,106 +1,184 @@
-# TVFILMS (UA Films for Android TV) 📺🎬
+# TVFILMS
 
-**TVFILMS** is a modern, native Android TV application for browsing and streaming movies and TV series. Built entirely with **Jetpack Compose for TV** and **Kotlin**, it offers a smooth, DPAD-friendly 10-foot user interface, real-time video stream discovery via Server-Sent Events (SSE), and high-performance playback powered by AndroidX Media3 ExoPlayer.
+Нативний Android TV-застосунок для перегляду каталогу фільмів, серіалів, мультфільмів та аніме. Інтерфейс побудований на Jetpack Compose for TV з повною DPAD-навігацією і адаптований для режиму 10-foot UI.
 
----
+Клієнт отримує каталог і метадані через публічний TMDB API, а джерела відео та озвучення знаходить безпосередньо в застосунку.
 
-## ✨ Features
+## Можливості
 
-- 📺 **Native Android TV UI**: Designed specifically for TV screens with full DPAD remote control navigation, focus animations, and 10-foot experience using **Compose for TV** (`androidx.tv.material3`).
-- 🎬 **Catalog & Search**: Explore trending, popular, and categorized movies and TV series with real-time search support.
-- 📡 **Real-Time Stream Discovery (SSE)**: Fetches video providers and streaming links asynchronously using Server-Sent Events without blocking the UI.
-- 🍿 **Continue Watching ("Продовжити перегляд")**: Automatically saves playback progress and lets users resume watching right from the home screen shelf.
-- ⏯️ **Feature-Packed Player (Media3 ExoPlayer)**:
-  - HLS stream playback support.
-  - Quality selection & custom audio track switching.
-  - Subtitle preference & track selection.
-  - Playback speed control.
-  - Season & episode quick-switcher for TV series.
-- 🔑 **API Key & Rate Limit Management**: DataStore-backed API key configuration to bypass public API rate limits (10 requests/minute default).
+- Головна, фільми, серіали, мультфільми та аніме
+- Пошук фільмів і серіалів
+- Деталі, сезони, серії, рейтинги та рекомендації
+- Продовження перегляду з збереженням позиції
+- Нативний пошук стрімів та озвучень з дедуплікацією джерел
+- Відтворення HLS через AndroidX Media3 / ExoPlayer
+- Аудіодоріжки, субтитри, якість і швидкість відтворення
+- Фільтрація дорослого контенту
+- Персональні бали жанрів і тем
+- Повна навігація пультом Android TV
 
----
+## Технології
 
-## 🛠 Tech Stack & Dependencies
+- Kotlin 2.2.10
+- Gradle 9.2.1 та Android Gradle Plugin 9.2.1
+- JDK 21
+- Jetpack Compose for TV
+- AndroidX TV Foundation і TV Material 3
+- MVVM і Clean Architecture
+- Manual DI через `AppContainer`
+- Kotlin Coroutines і `StateFlow`
+- Retrofit, OkHttp та kotlinx.serialization
+- AndroidX Media3 / ExoPlayer
+- Coil
+- DataStore Preferences
 
-- **Language**: 100% [Kotlin](https://kotlinlang.org/)
-- **UI Framework**: [Jetpack Compose for TV](https://developer.android.com/jetpack/androidx/releases/tv) (`androidx.tv.material3`, `androidx.tv.foundation`), Compose Navigation
-- **Architecture**: Clean Architecture / MVVM pattern with custom dependency injection (`AppContainer`)
-- **Media Engine**: [AndroidX Media3](https://developer.android.com/guide/topics/media/media3) (`media3-exoplayer`, `media3-exoplayer-hls`, `media3-ui`)
-- **Networking**: [Retrofit 2](https://square.github.io/retrofit/), [OkHttp 4](https://square.github.io/okhttp/), OkHttp SSE (EventSource)
-- **Serialization**: `kotlinx.serialization.json`
-- **Local Storage**: [Jetpack DataStore Preferences](https://developer.android.com/topic/libraries/architecture/datastore)
-- **Image Loading**: [Coil Compose](https://coil-kt.github.io/coil/)
-- **Asynchronous Flow**: Kotlin Coroutines & `StateFlow` / `CallbackFlow`
+## Мінімальні вимоги
 
----
+- Android 6.0 (API 23) або новіша версія
+- `compileSdk` / `targetSdk`: 36
+- Android TV пристрій або Android TV Emulator
+- JDK 21
+- Android Studio з підтримкою Android SDK 36
 
-## 📂 Project Structure
+## Швидкий старт
 
+### Збірка debug-версії
+
+```bash
+./gradlew :tv:assembleDebug
 ```
+
+APK буде створено в:
+
+```text
+tv/build/outputs/apk/debug/tv-debug.apk
+```
+
+### Збірка release-версії
+
+```bash
+./gradlew :tv:assembleRelease
+```
+
+### Встановлення через ADB
+
+```bash
+adb connect <TV_IP_ADDRESS>:5555
+adb install -r tv/build/outputs/apk/debug/tv-debug.apk
+```
+
+Запустити застосунок на підключеному пристрої можна через launcher або командою:
+
+```bash
+adb shell am start -n com.pavlo.tvfilms/.MainActivity
+```
+
+## Перевірка проєкту
+
+```bash
+# Unit-тести
+./gradlew :tv:testDebugUnitTest
+
+# Debug-сбірка
+./gradlew :tv:assembleDebug
+
+# Повне очищення
+./gradlew clean
+```
+
+Для Android-змін мінімальна перевірка — успішна збірка `:tv:assembleDebug`.
+
+## Структура проєкту
+
+```text
 TVFILMS/
-├── build.gradle.kts
-├── settings.gradle.kts
-├── gradle/
-│   └── libs.versions.toml             # Version catalog
-└── tv/                                # Main Android TV application module
-    └── src/main/java/com/pavlo/tvfilms/
-        ├── UaFilmsApplication.kt      # Application class initializing AppContainer
-        ├── MainActivity.kt            # Main TV Activity managing screens & backstack
-        ├── core/                      # Core infrastructure
-        │   ├── network/               # Auth interceptor, SSE client, HTTP setup
-        │   ├── player/                # TvPlayerManager (ExoPlayer management)
-        │   ├── storage/               # AppPreferences (DataStore implementation)
-        │   └── ui/                    # Coil image loader setup
-        ├── data/                      # Data layer
-        │   ├── remote/                # Retrofit API interface & DTO models
-        │   └── repository/            # Catalog repository implementation
-        ├── di/                        # AppContainer for manual dependency injection
-        ├── domain/                    # Domain layer
-        │   ├── model/                 # Core domain models (Media, ContinueWatchingItem)
-        │   └── repository/            # Catalog repository contract
-        ├── presentation/              # UI layer (Compose TV Screens & ViewModels)
-        │   ├── components/            # Reusable TV cards, rows, and buttons
-        │   ├── details/               # Movie/Series Details screen
-        │   ├── home/                  # Home catalog screen
-        │   ├── navigation/            # Screen navigation definitions
-        │   ├── player/                # Media player screen & TV overlay controls
-        │   ├── search/                # Search screen
-        │   └── settings/              # API Key settings dialog
-        └── ui/theme/                  # TV Theme, Typography, and Colors
+├── tv/                             # Єдиний Android TV-модуль
+│   └── src/main/java/com/pavlo/tvfilms/
+│       ├── core/
+│       │   ├── network/            # HTTP, SSE-клієнт і мережеві утиліти
+│       │   ├── player/             # TvPlayerManager і Media3
+│       │   ├── provider/           # Нативні провайдери та пошук стрімів
+│       │   ├── storage/            # DataStore Preferences
+│       │   └── ui/                 # Зображення й спільні UI-утиліти
+│       ├── data/
+│       │   ├── remote/             # Retrofit API і DTO
+│       │   └── repository/         # Реалізація репозиторіїв
+│       ├── di/                     # AppContainer
+│       ├── domain/
+│       │   ├── model/              # Доменні моделі
+│       │   └── repository/         # Інтерфейси репозиторіїв
+│       ├── presentation/
+│       │   ├── components/         # MediaCard, MediaRow та компоненти TV UI
+│       │   ├── details/            # Екран деталей і ViewModel
+│       │   ├── home/               # Головний каталог і ViewModel
+│       │   ├── navigation/         # Маршрути
+│       │   ├── player/             # Екран плеєра й керування
+│       │   ├── search/             # Пошук
+│       │   └── settings/           # Налаштування
+│       └── ui/theme/               # Тема, кольори та типографіка
+├── openapi.json                    # Локальна схема API-контрактів
+├── gradle/libs.versions.toml       # Каталог версій залежностей
+└── build.gradle.kts                # Налаштування кореневого build
 ```
 
----
+## Архітектура
 
-## 🚀 Getting Started
+Потік даних проєкту:
 
-### Prerequisites
+```text
+Retrofit DTO → CatalogRepositoryImpl → Domain Model
+→ ViewModel / StateFlow → Compose for TV
+```
 
-- **Android Studio**: Ladybug (2024.2.1+) or newer.
-- **JDK**: Version 21.
-- **SDK Build Tools**: `compileSdk = 36`, `minSdk = 23` (Android 6.0+).
-- **Target Device**: Android TV device or Android TV Emulator.
+Retrofit DTO не передаються у Presentation-слой. Нові singleton-залежності реєструються в `AppContainer`. Екрани взаємодіють через immutable `UiState` та корутини.
 
-### Building & Running
+Основні мережеві контракти описані в `openapi.json`. Базова адреса API задається в `BuildConfig.TMDB_API_BASE_URL`:
 
-1. **Clone the Repository**:
-   ```bash
-   git clone https://github.com/your-username/TVFILMS.git
-   cd TVFILMS
-   ```
+```text
+https://tmdbapi-tawny.vercel.app/api/
+```
 
-2. **Build the Debug APK**:
-   ```bash
-   ./gradlew :tv:assembleDebug
-   ```
+Параметри дорослого контенту узгоджені за контрактом:
 
-3. **Install on Android TV Device via ADB**:
-   ```bash
-   adb connect <YOUR_TV_IP_ADDRESS>:5555
-   adb install tv/build/outputs/apk/debug/tv-debug.apk
-   ```
+- `feed` → `includeAdult`
+- пошук і рекомендації → `adult`
 
----
+## Локальний стан
 
-## 📄 License
+Застосунок зберігає дані локально через DataStore Preferences:
 
-This project is created for educational and personal use.
+- прогрес перегляду
+- останній перегляд
+- обрана мовна перевага субтитрів
+- перемикач дорослого контенту
+- бали жанрів і тематичних тегів
+
+SQLite та довготривалий дисковий кеш медіа-контенту не використовуються. Дані каталогу тримаються у легких in-memory кешах із обмеженим TTL/LRU.
+
+## Навігація та TV UX
+
+- Розділи верхньої навігації: Головна, Фільми, Серіали, Мультфільми, Аніме
+- Пошук і налаштування доступні з шапки застосунку
+- Усі кнопки та картки мають DPAD-фокус
+- Активна вкладка зберігається при поверненні з деталей або налаштувань
+- Для плеєра передбачено керування відтворенням у 10-foot інтерфейсі
+- Компоненти використовують `androidx.tv.foundation` та `androidx.tv.material3`
+
+## Відтворення й джерела
+
+Нативний пошук джерел реалізовано через `NativeStreamAggregator`. Провайдери використовують обмежену конкурентність і повертають потоки в процесі пошуку, а не очікують готовий кадр в UI.
+
+Джерела дедуплікуються за повним ключем і впорядковуються з урахуванням:
+
+- провайдера і balancer
+- озвучки або студії
+- сезону й епізоду
+- якості
+- типу аудіо і tracks
+- повного набору HTTP headers
+
+При виході з деталей, зміни сезону або епізоду та закритті плеєра активні мережеві jobs скасовуються. `TvPlayerManager.release()` обов'язково викликається при диспозі плеєра.
+
+## Відповідальне використання
+
+Додаток є клієнтом контентних каталогів і здійснює власний пошук стрімінгових джерел. Користувач несе відповідальність за дотримання авторських прав і правових обмежень у своєму регіоні.
