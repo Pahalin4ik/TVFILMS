@@ -1,13 +1,10 @@
 package com.pavlo.tvfilms.presentation.details
 
 import android.view.KeyEvent
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -67,29 +63,10 @@ import com.pavlo.tvfilms.presentation.components.MediaCard
 import com.pavlo.tvfilms.presentation.navigation.Screen
 import com.pavlo.tvfilms.presentation.player.ProviderOption
 import java.util.Locale
-import kotlin.math.abs
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalFoundationApi::class)
-private val NoBringIntoViewSpec = object : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-private val DefaultBringIntoViewSpec = object : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val trailingEdge = offset + size
-        return when {
-            offset >= 0f && trailingEdge <= containerSize -> 0f
-            offset < 0f && trailingEdge > containerSize -> 0f
-            abs(offset) < abs(trailingEdge - containerSize) -> offset
-            else -> trailingEdge - containerSize
-        }
-    }
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun DetailsScreen(
     viewModel: DetailsViewModel,
@@ -103,31 +80,8 @@ fun DetailsScreen(
     val selectedEpisodeFocusRequester = remember { FocusRequester() }
     val retryButtonFocusRequester = remember { FocusRequester() }
     val listState = rememberTvLazyListState()
-    val seasonsRowState = rememberTvLazyListState()
     val episodesRowState = rememberTvLazyListState()
     val scrollScope = rememberCoroutineScope()
-    val keepAtTop = remember(listState, scrollScope) {
-        {
-            scrollScope.launch {
-                withFrameNanos { }
-                listState.scrollToItem(0, 0)
-            }
-            Unit
-        }
-    }
-    val revealItem: (Int) -> Unit = remember(listState, scrollScope) {
-        { index ->
-            scrollScope.launch {
-                val viewportHeight = listState.layoutInfo.viewportSize.height
-                val targetOffset = -(viewportHeight * 0.6f).toInt()
-                val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-                if (visibleItem == null || abs(visibleItem.offset - targetOffset) > 32) {
-                    listState.animateScrollToItem(index, targetOffset)
-                }
-            }
-            Unit
-        }
-    }
     val handleBack: () -> Unit = remember(viewModel, onBackClick) {
         {
             viewModel.cancelStreams()
@@ -165,7 +119,6 @@ fun DetailsScreen(
             }
         }
     }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides NoBringIntoViewSpec) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -221,31 +174,15 @@ fun DetailsScreen(
             val details = uiState.details!!
 
             val hasSeriesControls = details.isSeries && details.seasons.isNotEmpty()
-            val hasRecommendationsItem =
-                uiState.recommendations.isNotEmpty() || uiState.recommendationsError != null
-            val recommendationsIndex = if (hasSeriesControls) 2 else 1
-            val commentsIndex = 1 +
-                (if (hasSeriesControls) 1 else 0) +
-                (if (hasRecommendationsItem) 1 else 0)
-
             TvLazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onFocusChanged { focusState ->
-                        if (focusState.hasFocus && listState.firstVisibleItemIndex == 0 &&
-                            listState.firstVisibleItemScrollOffset != 0
-                        ) {
-                            keepAtTop()
-                        }
-                    },
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 40.dp, vertical = 24.dp)
             ) {
                 item(key = "header") {
                     FastCircleBackButton(
                         onClick = handleBack,
-                        modifier = Modifier.padding(bottom = 16.dp),
-                        onFocused = keepAtTop
+                        modifier = Modifier.padding(bottom = 16.dp)
                     )
 
                     Row(modifier = Modifier.fillMaxWidth()) {
@@ -350,7 +287,6 @@ fun DetailsScreen(
                                     availableVoices = uiState.availableVoices,
                                     selectedVoice = uiState.selectedVoice,
                                     onSelectVoice = { viewModel.selectVoice(it) },
-                                    onOptionFocused = keepAtTop,
                                     streamsError = uiState.streamsError
                                 )
 
@@ -374,7 +310,6 @@ fun DetailsScreen(
                                     modifier = Modifier
                                         .padding(top = 16.dp)
                                         .focusRequester(playButtonFocusRequester),
-                                    onFocused = keepAtTop,
                                     onClick = {
                                         if (!isMovieReady) return@FastRectButton
                                         viewModel.cancelStreams()
@@ -414,7 +349,6 @@ fun DetailsScreen(
                         )
 
                         TvLazyRow(
-                            state = seasonsRowState,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(bottom = 16.dp)
                         ) {
@@ -425,12 +359,6 @@ fun DetailsScreen(
                                     containerColor = if (isSelected) Color(0xFFE50914) else Color(0xFF222222),
                                     isBold = isSelected,
                                     fontSize = 12,
-                                    onFocused = {
-                                        keepAtTop()
-                                        if (seasonsRowState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
-                                            scrollScope.launch { seasonsRowState.scrollToItem(index) }
-                                        }
-                                    },
                                     onDpadDown = if (selectedEpisodeIndex != null) {
                                         {
                                             scrollScope.launch {
@@ -466,10 +394,10 @@ fun DetailsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.padding(bottom = 16.dp)
                             ) {
-                                itemsIndexed(
+                                items(
                                     items = currentSeason.episodes,
-                                    key = { _, episode -> episode.episodeNumber }
-                                ) { index, episode ->
+                                    key = { it.episodeNumber }
+                                ) { episode ->
                                     val isSelected = episode.episodeNumber == uiState.selectedEpisodeNumber
                                     FastEpisodeCard(
                                         episode = episode,
@@ -478,12 +406,6 @@ fun DetailsScreen(
                                             Modifier.focusRequester(selectedEpisodeFocusRequester)
                                         } else {
                                             Modifier
-                                        },
-                                        onFocused = {
-                                            keepAtTop()
-                                            if (episodesRowState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
-                                                scrollScope.launch { episodesRowState.scrollToItem(index) }
-                                            }
                                         },
                                         onClick = {
                                             if (!isSelected) {
@@ -499,7 +421,6 @@ fun DetailsScreen(
                                 availableVoices = uiState.availableVoices,
                                 selectedVoice = uiState.selectedVoice,
                                 onSelectVoice = { viewModel.selectVoice(it) },
-                                onOptionFocused = keepAtTop,
                                 streamsError = uiState.streamsError,
                                 modifier = Modifier.padding(bottom = 16.dp)
                             )
@@ -534,7 +455,6 @@ fun DetailsScreen(
                                 modifier = Modifier
                                     .padding(top = 4.dp, bottom = 16.dp)
                                     .focusRequester(playButtonFocusRequester),
-                                onFocused = keepAtTop,
                                 onClick = {
                                     if (!isReadyToPlay) return@FastRectButton
                                     viewModel.cancelStreams()
@@ -562,7 +482,6 @@ fun DetailsScreen(
                                 }
                             )
                         }
-                    }
                 }
 
                 if (uiState.recommendations.isNotEmpty()) {
@@ -577,21 +496,18 @@ fun DetailsScreen(
                             fontSize = 16.sp,
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
-                        CompositionLocalProvider(LocalBringIntoViewSpec provides DefaultBringIntoViewSpec) {
-                            TvLazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.padding(bottom = 16.dp)
-                            ) {
-                                items(
-                                    items = uiState.recommendations,
-                                    key = { item -> "${item.mediaType ?: if (item.isSeries) "tv" else "movie"}_${item.id}" }
-                                ) { item ->
-                                    MediaCard(
-                                        item = item,
-                                        onClick = { onRecommendationClick(item) },
-                                        onFocused = { revealItem(recommendationsIndex) }
-                                    )
-                                }
+                        TvLazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(bottom = 16.dp)
+                        ) {
+                            items(
+                                items = uiState.recommendations,
+                                key = { item -> "${item.mediaType ?: if (item.isSeries) "tv" else "movie"}_${item.id}" }
+                            ) { item ->
+                                MediaCard(
+                                    item = item,
+                                    onClick = { onRecommendationClick(item) }
+                                )
                             }
                         }
                     }
@@ -612,11 +528,7 @@ fun DetailsScreen(
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .padding(top = 8.dp, bottom = 8.dp)
-                                .onFocusChanged { state ->
-                                    if (state.isFocused) revealItem(commentsIndex)
-                                }
+                            modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)
                         )
                     }
 
@@ -629,11 +541,7 @@ fun DetailsScreen(
                         ) { index, comment ->
                             CommentCard(
                                 comment = comment,
-                                modifier = Modifier
-                                    .padding(bottom = 10.dp)
-                                    .onFocusChanged { state ->
-                                        if (state.isFocused) revealItem(commentsIndex + 1 + index)
-                                    }
+                                modifier = Modifier.padding(bottom = 10.dp)
                             )
                         }
                     }
@@ -663,7 +571,6 @@ fun DetailsScreen(
                                     text = "Повторити",
                                     containerColor = Color(0xFF222226),
                                     fontSize = 12,
-                                    onFocused = { revealItem(commentsIndex + 1) },
                                     onClick = { viewModel.retryComments() }
                                 )
                             }
@@ -694,7 +601,6 @@ fun DetailsScreen(
                                         containerColor = Color(0xFF222226),
                                         isBold = true,
                                         fontSize = 12,
-                                        onFocused = { revealItem(commentsIndex + 1 + uiState.comments.size) },
                                         onClick = { viewModel.loadMoreComments() }
                                     )
                                 }
@@ -725,14 +631,13 @@ private fun formatResumeTime(ms: Long): String {
     return String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun VoiceoverSection(
     isStreamsLoading: Boolean,
     availableVoices: List<ProviderOption>,
     selectedVoice: ProviderOption?,
     onSelectVoice: (ProviderOption) -> Unit,
-    onOptionFocused: () -> Unit,
     modifier: Modifier = Modifier,
     streamsError: String? = null
 ) {
@@ -758,13 +663,8 @@ private fun VoiceoverSection(
         )
 
         if (availableVoices.isNotEmpty()) {
-            val voicesRowState = rememberTvLazyListState()
-            val scrollScope = rememberCoroutineScope()
-            TvLazyRow(
-                state = voicesRowState,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(availableVoices) { index, option ->
+            TvLazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(availableVoices) { option ->
                     val isSelected = option.source.url == selectedVoice?.source?.url &&
                         option.source.balancer == selectedVoice.source.balancer &&
                         option.providerName == selectedVoice.providerName &&
@@ -774,12 +674,6 @@ private fun VoiceoverSection(
                         containerColor = if (isSelected) Color(0xFFE50914) else Color(0xFF222226),
                         isBold = isSelected,
                         fontSize = 11,
-                        onFocused = {
-                            onOptionFocused()
-                            if (voicesRowState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
-                                scrollScope.launch { voicesRowState.scrollToItem(index) }
-                            }
-                        },
                         onClick = { onSelectVoice(option) }
                     )
                 }
@@ -800,8 +694,7 @@ private fun ProviderOption.getDisplayName(): String {
 @Composable
 private fun FastCircleBackButton(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onFocused: () -> Unit = {}
+    modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -818,7 +711,6 @@ private fun FastCircleBackButton(
             )
             .onFocusChanged {
                 isFocused = it.isFocused
-                if (it.isFocused) onFocused()
             }
             .onPreviewKeyEvent { event ->
                 if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
@@ -852,7 +744,6 @@ private fun FastRectButton(
     modifier: Modifier = Modifier,
     isBold: Boolean = false,
     fontSize: Int = 13,
-    onFocused: () -> Unit = {},
     onDpadDown: (() -> Unit)? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -867,7 +758,6 @@ private fun FastRectButton(
             )
             .onFocusChanged {
                 isFocused = it.isFocused
-                if (it.isFocused) onFocused()
             }
             .onPreviewKeyEvent { event ->
                 if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
@@ -906,7 +796,6 @@ private fun FastRectButton(
 private fun FastEpisodeCard(
     episode: Episode,
     isSelected: Boolean,
-    onFocused: () -> Unit = {},
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -937,7 +826,6 @@ private fun FastEpisodeCard(
             )
             .onFocusChanged {
                 isFocused = it.isFocused
-                if (it.isFocused) onFocused()
             }
             .onPreviewKeyEvent { event ->
                 if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
