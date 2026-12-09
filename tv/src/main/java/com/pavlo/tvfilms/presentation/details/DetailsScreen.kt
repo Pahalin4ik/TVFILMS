@@ -118,8 +118,11 @@ fun DetailsScreen(
     val revealItem: (Int) -> Unit = remember(listState, scrollScope) {
         { index ->
             scrollScope.launch {
-                if (listState.firstVisibleItemIndex != index || listState.firstVisibleItemScrollOffset != 0) {
-                    listState.scrollToItem(index, 0)
+                val viewportHeight = listState.layoutInfo.viewportSize.height
+                val targetOffset = -(viewportHeight * 0.6f).toInt()
+                val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                if (visibleItem == null || abs(visibleItem.offset - targetOffset) > 32) {
+                    listState.animateScrollToItem(index, targetOffset)
                 }
             }
             Unit
