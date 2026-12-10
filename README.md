@@ -132,11 +132,7 @@ Retrofit DTO → CatalogRepositoryImpl → Domain Model
 
 Retrofit DTO не передаються у Presentation-слой. Нові singleton-залежності реєструються в `AppContainer`. Екрани взаємодіють через immutable `UiState` та корутини.
 
-Основні мережеві контракти описані в `openapi.json`. Базова адреса API задається в `BuildConfig.TMDB_API_BASE_URL`:
-
-```text
-https://tmdbapi-tawny.vercel.app/api/
-```
+Основні мережеві контракти описані в `openapi.json`. Кожен користувач розміщує власний сумісний API-сервер і задає його HTTPS-адресу в розділі «Налаштування». Адреса зберігається локально у DataStore Preferences.
 
 Параметри дорослого контенту узгоджені за контрактом:
 

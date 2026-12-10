@@ -27,7 +27,6 @@ android {
 
     buildTypes {
         release {
-            buildConfigField("String", "TMDB_API_BASE_URL", "\"https://tmdbapi-tawny.vercel.app/api/\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -36,7 +35,6 @@ android {
             )
         }
         debug {
-            buildConfigField("String", "TMDB_API_BASE_URL", "\"https://tmdbapi-tawny.vercel.app/api/\"")
             isMinifyEnabled = false
         }
     }

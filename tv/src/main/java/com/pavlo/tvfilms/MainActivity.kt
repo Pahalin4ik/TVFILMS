@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             TVFILMSTheme {
+                val apiBaseUrl by app.container.appPreferences.apiBaseUrlFlow.collectAsState(initial = "")
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     shape = RectangleShape,
@@ -130,6 +132,7 @@ class MainActivity : ComponentActivity() {
                             is Screen.Home -> {
                                 HomeScreen(
                                     viewModel = homeViewModel,
+                                    isApiServerConfigured = apiBaseUrl.isNotBlank(),
                                     onMediaClick = { item ->
                                         navigateTo(
                                             Screen.Details(
@@ -158,6 +161,10 @@ class MainActivity : ComponentActivity() {
                             is Screen.Settings -> {
                                 SettingsScreen(
                                     appPreferences = app.container.appPreferences,
+                                    onSaveApiBaseUrl = { baseUrl ->
+                                        app.container.setApiBaseUrl(baseUrl)
+                                        homeViewModel.onApiBaseUrlChanged()
+                                    },
                                     onBack = navigateBack
                                 )
                             }

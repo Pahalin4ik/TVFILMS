@@ -29,6 +29,7 @@ class AppPreferences(private val context: Context) {
         private val GENRE_STATS_KEY = stringPreferencesKey("genre_stats_json")
         private val TAG_STATS_KEY = stringPreferencesKey("tag_stats_json")
         private val SUBTITLE_PREF_KEY = stringPreferencesKey("subtitle_preference")
+        private val API_BASE_URL_KEY = stringPreferencesKey("api_base_url")
         const val SUBTITLES_OFF = "off"
         private const val MAX_HISTORY_ITEMS = 20
         private const val MIN_WATCHED_MS = 15_000L
@@ -39,6 +40,13 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAdultContentEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[ADULT_CONTENT_KEY] = enabled }
+    }
+
+    val apiBaseUrlFlow: Flow<String> =
+        context.dataStore.data.map { prefs -> prefs[API_BASE_URL_KEY].orEmpty() }
+
+    suspend fun setApiBaseUrl(baseUrl: String) {
+        context.dataStore.edit { prefs -> prefs[API_BASE_URL_KEY] = baseUrl }
     }
 
     val lastWatchedFlow: Flow<LastWatchedItem?> =

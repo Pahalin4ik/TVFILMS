@@ -75,6 +75,12 @@ class HomeViewModel(
         loadHomeData()
     }
 
+    fun onApiBaseUrlChanged() {
+        sectionCache.clear()
+        cachedSections = emptyList()
+        loadHomeData()
+    }
+
     private fun observeSettings() {
         viewModelScope.launch {
             combine(

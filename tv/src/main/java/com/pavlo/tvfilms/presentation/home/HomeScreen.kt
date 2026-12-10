@@ -83,6 +83,7 @@ fun HomeScreen(
     onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
     onSearchClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    isApiServerConfigured: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -114,17 +115,27 @@ fun HomeScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = state.message,
+                            text = if (isApiServerConfigured) {
+                                state.message
+                            } else {
+                                "Вкажіть адресу API-сервера в налаштуваннях"
+                            },
                             color = Color(0xFFFF5252),
                             modifier = Modifier.padding(bottom = 12.dp)
                         )
                         FastPillButton(
-                            text = "Спробувати знову",
+                            text = if (isApiServerConfigured) "Спробувати знову" else "Відкрити налаштування",
                             containerColor = Color(0xFF222226),
                             isBold = true,
                             fontSize = 13,
                             modifier = Modifier.focusRequester(retryFocusRequester),
-                            onClick = { viewModel.loadHomeData() }
+                            onClick = {
+                                if (isApiServerConfigured) {
+                                    viewModel.loadHomeData()
+                                } else {
+                                    onSettingsClick()
+                                }
+                            }
                         )
                     }
                 }
